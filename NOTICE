@@ -1,0 +1,22 @@
+KobriSH
+Copyright 2026 The KobriSH Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes software developed by others, each under its own license. The full
+texts are in THIRD-PARTY-LICENSES.txt, which comes with every release package.
+
+Modified copies are kept in this repository:
+
+- third_party/cvt: charm.land/cvt, Copyright 2026 Charmbracelet, Inc.,
+  Apache License 2.0. Changed by the KobriSH Authors; see third_party/cvt/KOBRISH.md.
+- third_party/gio: gioui.org, MIT or Unlicense. Changed by the KobriSH Authors;
+  see third_party/gio/KOBRISH.md.
+- internal/explorer: gioui.org/x/explorer, MIT or Unlicense. See
+  internal/explorer/VENDORED.md.
+
+The icons are Material Design icons by Google, Apache License 2.0, through
+golang.org/x/exp/shiny/materialdesign/icons.
+
+The fonts in pkg/assets/fonts are Noto, under the SIL Open Font License 1.1
+(pkg/assets/fonts/LICENSE-Noto.txt).

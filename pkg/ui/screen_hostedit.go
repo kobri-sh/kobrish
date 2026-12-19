@@ -1,0 +1,323 @@
+package ui
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/widget"
+
+	"github.com/kobri-sh/kobrish/pkg/i18n"
+	"github.com/kobri-sh/kobrish/pkg/store"
+)
+
+type hostEditScreen struct {
+	bar                                    appBarState
+	id                                     string
+	focusFirst                             bool
+	orig                                   store.Host
+	name, addr, port, user, pass, startDir *Field
+	auth                                   string
+	authClicks                             [3]widget.Clickable
+	keyID                                  string
+	keyClicks                              widgetClicks
+	fav                                    widget.Bool
+	save, saveConnect, del, genKey, imKey  widget.Clickable
+	list                                   widget.List
+}
+
+func (u *UI) startNewHost() { u.editHost(store.Host{Port: 22, Auth: store.AuthPassword}) }
+
+func (u *UI) editHost(h store.Host) {
+	e := &u.hostEdit
+	*e = hostEditScreen{id: h.ID, orig: h, auth: h.Auth, keyID: h.KeyID}
+	if e.auth == "" {
+		e.auth = store.AuthPassword
+	}
+	mk := func(label, val, hint string) *Field {
+		f := newField(label, true)
+		f.Editor.SetText(val)
+		f.Hint = hint
+		f.LTR = true
+		return f
+	}
+	e.name = mk(i18n.T("host.name"), h.Name, "prod-api")
+	e.name.LTR = false
+	e.addr = mk(i18n.T("host.addr"), h.Addr, "10.0.0.12 / example.com")
+	e.addr.Editor.InputHint = key.HintURL
+	port := ""
+	if h.Port != 0 {
+		port = strconv.Itoa(h.Port)
+	}
+	e.port = mk(i18n.T("host.port"), port, "22")
+	e.port.Editor.InputHint = key.HintNumeric
+	e.user = mk(i18n.T("host.user"), h.User, "demo")
+	e.pass = mk(i18n.T("host.password"), h.Password, "")
+	e.pass.Secret = true
+	e.startDir = mk(i18n.T("host.startdir"), h.StartDir, "/var/www")
+	e.fav.Value = h.Favorite
+	e.focusFirst = h.ID == "" && !u.mobile() // phones would cover half the form with the keyboard
+	u.navigate(PageHostEdit)
+}
+
+// validHost reports whether the Host field holds only a host: a name, an
+// IPv4 address or a bare IPv6 address. User and port have their own fields.
+func validHost(h string) bool {
+	if strings.ContainsAny(h, "@/ ") {
+		return false
+	}
+	// One colon is "host:port"; IPv6 addresses have at least two.
+	return strings.Count(h, ":") != 1
+}
+
+func (e *hostEditScreen) collect(u *UI) (store.Host, bool) {
+	h := e.orig
+	h.ID = e.id
+	h.Name = e.name.Text()
+	h.Addr = strings.Trim(strings.TrimSpace(e.addr.Text()), "[]")
+	h.User = e.user.Text()
+	h.Port = 22
+	ok := true
+	for _, f := range []*Field{e.addr, e.port, e.user} {
+		f.Err = ""
+	}
+	if p := e.port.Text(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			e.port.Err = i18n.T("host.badport")
+			ok = false
+		}
+		h.Port = n
+	}
+	if h.Addr == "" {
+		e.addr.Err = i18n.T("err.required")
+		ok = false
+	} else if !validHost(h.Addr) {
+		e.addr.Err = i18n.T("host.badhost")
+		ok = false
+	}
+	if h.User == "" {
+		e.user.Err = i18n.T("err.required")
+		ok = false
+	}
+	h.Auth = e.auth
+	h.Password = e.pass.Editor.Text()
+	h.KeyID = e.keyID
+	if h.Auth == store.AuthKey && h.KeyID == "" {
+		u.toastErr(i18n.T("host.pickkey"))
+		ok = false
+	}
+	h.StartDir = e.startDir.Text()
+	h.Favorite = e.fav.Value
+	return h, ok
+}
+
+func (e *hostEditScreen) Layout(gtx C, u *UI) D {
+	th := u.th
+	if e.focusFirst {
+		e.focusFirst = false
+		gtx.Execute(key.FocusCmd{Tag: &e.name.Editor})
+	}
+	auths := []string{store.AuthPassword, store.AuthKey, store.AuthAgent}
+	authLabels := []string{i18n.T("auth.password"), i18n.T("auth.key"), i18n.T("auth.agent")}
+	if u.plat.Mobile && e.auth != store.AuthAgent {
+		// Phones have no SSH agent to use.
+		auths, authLabels = auths[:2], authLabels[:2]
+	}
+	// Enter (the keyboard's action key) moves to the next field; in the last one it closes the
+	// keyboard.
+	chain := []*Field{e.name, e.addr, e.port, e.user}
+	if e.auth != store.AuthAgent {
+		chain = append(chain, e.pass)
+	}
+	chain = append(chain, e.startDir)
+	for i, f := range chain {
+		for {
+			ev, ok := f.Editor.Update(gtx)
+			if !ok {
+				break
+			}
+			if _, ok := ev.(widget.SubmitEvent); !ok {
+				continue
+			}
+			if i+1 < len(chain) {
+				gtx.Execute(key.FocusCmd{Tag: &chain[i+1].Editor})
+			} else {
+				gtx.Execute(key.FocusCmd{})
+				gtx.Execute(key.SoftKeyboardCmd{Show: false})
+			}
+		}
+	}
+	for i := range auths {
+		if e.authClicks[i].Clicked(gtx) {
+			e.auth = auths[i]
+		}
+	}
+	for i, k := range u.data.Keys {
+		if e.keyClicks.at(i).Clicked(gtx) {
+			e.keyID = k.ID
+		}
+	}
+	if e.genKey.Clicked(gtx) {
+		u.generateKeyDialog(func(k store.Key) { e.keyID, e.auth = k.ID, store.AuthKey })
+	}
+	if e.imKey.Clicked(gtx) {
+		u.importKeyDialog(func(k store.Key) { e.keyID, e.auth = k.ID, store.AuthKey })
+	}
+	saveClicked, connectClicked := e.save.Clicked(gtx), e.saveConnect.Clicked(gtx)
+	if saveClicked || connectClicked {
+		if h, ok := e.collect(u); ok {
+			h = u.data.EditHost(e.orig, h)
+			u.save()
+			u.goBack()
+			for _, s := range u.sessions {
+				if s.Host.ID == h.ID && (s.State == sFailed || s.State == sClosed) {
+					s.setHost(h)
+				}
+			}
+			if connectClicked {
+				u.connect(h, nil)
+				u.navigateRoot(PageFiles)
+			} else {
+				u.toastMsg(i18n.F("host.saved", h.Title()))
+			}
+		}
+	}
+	if e.del.Clicked(gtx) && e.id != "" {
+		title := e.orig.Title()
+		u.confirm(i18n.T("hosts.deletetitle"), i18n.F("hosts.deletemsg", title), i18n.T("action.delete"), true, func() {
+			u.data.DeleteHost(e.id)
+			u.save()
+			for _, s := range slices.Clone(u.sessions) {
+				if s.Host.ID == e.id && !s.connected() {
+					s.close() // nothing is left to retry
+				}
+			}
+			u.goBack()
+		})
+	}
+
+	title := i18n.T("host.new")
+	if e.id != "" {
+		title = i18n.T("host.edit")
+	}
+	items := []layout.Widget{
+		func(gtx C) D { return e.name.Layout(gtx, th) },
+		func(gtx C) D {
+			return th.Row(gtx, layout.Start,
+				flexed(3, func(gtx C) D { return e.addr.Layout(gtx, th) }),
+				spacerW(10),
+				flexed(1, func(gtx C) D { return e.port.Layout(gtx, th) }),
+			)
+		},
+		func(gtx C) D { return e.user.Layout(gtx, th) },
+		func(gtx C) D {
+			return th.Col(gtx,
+				rigid(func(gtx C) D {
+					return th.Inset(0, 2, 0, 2).Layout(gtx, func(gtx C) D { return th.Text(gtx, 13, i18n.T("host.auth"), th.P.TextSec, false) })
+				}),
+				spacerH(6),
+				rigid(func(gtx C) D {
+					labels := authLabels
+					sel := 0
+					for i, a := range auths {
+						if a == e.auth {
+							sel = i
+						}
+					}
+					return segmented(gtx, th, e.authClicks[:len(labels)], labels, sel)
+				}),
+			)
+		},
+	}
+	switch e.auth {
+	case store.AuthKey:
+		items = append(items, func(gtx C) D { return th.Text(gtx, 13, i18n.T("host.choosekey"), th.P.TextSec, false) })
+		for i, k := range u.data.Keys {
+			i, k := i, k
+			items = append(items, func(gtx C) D {
+				return optionRow(gtx, th, e.keyClicks.at(i), k.Name, i18n.Dots(k.Type, shortFP(k.Fingerprint)), e.keyID == k.ID)
+			})
+		}
+		items = append(items, func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				flexed(1, func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return button(gtx, th, &e.genKey, btnTonal, icAdd, i18n.T("keys.generate"))
+				}),
+				spacerW(10),
+				flexed(1, func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return button(gtx, th, &e.imKey, btnTonal, icDownload, i18n.T("keys.import"))
+				}),
+			)
+		})
+		items = append(items, func(gtx C) D {
+			e.pass.Label = i18n.T("host.passwordopt")
+			return e.pass.Layout(gtx, th)
+		})
+	case store.AuthAgent:
+		items = append(items, func(gtx C) D { return th.Wrap(gtx, 13, i18n.T("host.agenthint"), th.P.TextSec) })
+	default:
+		items = append(items, func(gtx C) D {
+			e.pass.Label = i18n.T("host.password")
+			return e.pass.Layout(gtx, th)
+		})
+	}
+	items = append(items,
+		func(gtx C) D { return e.startDir.Layout(gtx, th) },
+		func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				spacerW(2),
+				flexed(1, func(gtx C) D {
+					return Fill(gtx, func(gtx C) D { return th.Text(gtx, 15, i18n.T("hosts.favorite"), th.P.Text, false) })
+				}),
+				rigid(func(gtx C) D { return toggle(gtx, th, &e.fav) }),
+			)
+		},
+		func(gtx C) D {
+			return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
+				save := func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return button(gtx, th, &e.save, btnOutline, nil, i18n.T("action.save"))
+				}
+				connect := func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return button(gtx, th, &e.saveConnect, btnFilled, nil, i18n.T("host.saveconnect"))
+				}
+				half := gtx
+				half.Constraints.Max.X = (gtx.Constraints.Max.X - gtx.Dp(10+2*36)) / 2 // less the button's margins
+				if !th.Fits(half, 14, i18n.T("host.saveconnect")) {
+					return th.Col(gtx, rigid(connect), spacerH(10), rigid(save))
+				}
+				return th.Row(gtx, layout.Middle, flexed(1, save), spacerW(10), flexed(1, connect))
+			})
+		},
+	)
+	var tools []barAction // away from Save, where it could be hit by mistake
+	if e.id != "" {
+		tools = append(tools, barAction{&e.del, icDelete})
+	}
+	e.list.Axis = layout.Vertical
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		rigid(func(gtx C) D { return u.appBar(gtx, &e.bar, true, title, "", tools...) }),
+		flexed(1, func(gtx C) D {
+			return th.List(gtx, &e.list, len(items), func(gtx C, i int) D {
+				return layout.Center.Layout(gtx, func(gtx C) D {
+					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(640))
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return layout.Inset{Left: 18, Right: 18, Top: 7, Bottom: 7}.Layout(gtx, items[i])
+				})
+			})
+		}),
+	)
+}
+
+func shortFP(fp string) string {
+	if len(fp) > 22 {
+		return fp[:22] + "…"
+	}
+	return fp
+}

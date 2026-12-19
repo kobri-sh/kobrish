@@ -1,0 +1,105 @@
+package sshx
+
+import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// Key algorithms offered by the generator.
+const (
+	KeyEd25519 = "ed25519"
+	KeyRSA     = "rsa"
+	KeyECDSA   = "ecdsa"
+)
+
+// ErrPassphraseNeeded means the imported key is encrypted.
+var ErrPassphraseNeeded = errors.New("key is protected by a passphrase")
+
+// KeyInfo is the public part of a key.
+type KeyInfo struct {
+	Type        string // e.g. ssh-ed25519
+	Authorized  string // authorized_keys line
+	Fingerprint string // SHA256:...
+}
+
+// GenerateKey creates a new key pair and returns the OpenSSH PEM private key.
+func GenerateKey(kind, comment string) (privPEM string, info KeyInfo, err error) {
+	var priv any
+	switch kind {
+	case KeyEd25519, "":
+		_, k, e := ed25519.GenerateKey(rand.Reader)
+		priv, err = k, e
+	case KeyRSA:
+		priv, err = rsa.GenerateKey(rand.Reader, 4096)
+	case KeyECDSA:
+		priv, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	default:
+		return "", info, fmt.Errorf("unknown key type %q", kind)
+	}
+	if err != nil {
+		return "", info, err
+	}
+	block, err := ssh.MarshalPrivateKey(priv, comment)
+	if err != nil {
+		return "", info, err
+	}
+	privPEM = string(pem.EncodeToMemory(block))
+	info, err = InspectKey(privPEM, "", comment)
+	return privPEM, info, err
+}
+
+// ParseSigner parses a PEM private key, decrypting it with passphrase if set.
+func ParseSigner(privPEM, passphrase string) (ssh.Signer, error) {
+	b := []byte(strings.TrimSpace(privPEM) + "\n")
+	if passphrase != "" {
+		s, err := ssh.ParsePrivateKeyWithPassphrase(b, []byte(passphrase))
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	s, err := ssh.ParsePrivateKey(b)
+	var pe *ssh.PassphraseMissingError
+	if errors.As(err, &pe) {
+		return nil, ErrPassphraseNeeded
+	}
+	return s, err
+}
+
+// InspectKey validates a private key and returns its public information.
+func InspectKey(privPEM, passphrase, comment string) (KeyInfo, error) {
+	s, err := ParseSigner(privPEM, passphrase)
+	if err != nil {
+		return KeyInfo{}, err
+	}
+	pub := s.PublicKey()
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
+	if comment != "" {
+		line += " " + comment
+	}
+	return KeyInfo{Type: pub.Type(), Authorized: line, Fingerprint: ssh.FingerprintSHA256(pub)}, nil
+}
+
+// InstallKeyCommand returns a shell command that appends an authorized_keys
+// line idempotently (the ssh-copy-id equivalent).
+func InstallKeyCommand(authorized string) string {
+	q := shellQuote(strings.TrimSpace(authorized))
+	return `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && ` +
+		`(grep -qxF ` + q + ` ~/.ssh/authorized_keys || printf '%s\n' ` + q + ` >> ~/.ssh/authorized_keys)`
+}
+
+// ShellQuote single-quotes s for POSIX shells.
+func ShellQuote(s string) string { return shellQuote(s) }
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

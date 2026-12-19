@@ -1,0 +1,442 @@
+// Package sshx wraps golang.org/x/crypto/ssh with the connection features the
+// app needs: host-key pinning with user confirmation, password/key/agent
+// auth, keepalive with latency measurement, PTY shells and lazy SFTP.
+package sshx
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+)
+
+// HostKeyRequest asks the user to trust a server key.
+type HostKeyRequest struct {
+	Host           string // addr:port
+	KeyType        string
+	Fingerprint    string // SHA256:...
+	Changed        bool   // a different key was pinned before (possible MITM)
+	OldFingerprint string
+}
+
+// KnownHosts is the pinned-key store, implemented by the app over the vault.
+type KnownHosts interface {
+	// Lookup returns the pinned key (type, base64 wire format).
+	Lookup(host string) (keyType, keyB64 string, ok bool)
+	// Pin stores the key for host.
+	Pin(host, keyType, keyB64, fingerprint string)
+}
+
+// Config describes how to reach and authenticate to a server.
+type Config struct {
+	Addr     string
+	Port     int
+	User     string
+	Password string
+	Signer   ssh.Signer
+	UseAgent bool
+
+	KnownHosts KnownHosts
+	// ConfirmHostKey is called (off the UI goroutine) when the key is unknown
+	// or changed. It blocks until the user decides.
+	ConfirmHostKey func(HostKeyRequest) bool
+
+	KeepAlive time.Duration
+	Timeout   time.Duration
+	// Idle, when set, reports that nobody is looking (the app draws no
+	// frames). Keepalives then go out every IdleKeepAlive instead, which
+	// spares the radio and battery; Poke restores the normal pace at once.
+	Idle func() bool
+}
+
+// IdleKeepAlive is the keepalive interval while Config.Idle reports true.
+// It stays well under common NAT and firewall idle timeouts. (A variable
+// only so tests can shorten it.)
+var IdleKeepAlive = 2 * time.Minute
+
+// HostPort returns "addr:port".
+func (c Config) HostPort() string {
+	port := c.Port
+	if port == 0 {
+		port = 22
+	}
+	return net.JoinHostPort(c.Addr, strconv.Itoa(port))
+}
+
+// ErrHostKeyRejected is returned when the user refuses the server key.
+var ErrHostKeyRejected = errors.New("host key rejected")
+
+// Conn is a live SSH connection.
+type Conn struct {
+	Client *ssh.Client
+	cfg    Config
+
+	latency atomic.Int64 // nanoseconds
+	authBy  string
+
+	sftpMu sync.Mutex
+	sftp   *sftp.Client
+
+	beating atomic.Bool // a keepalive is in flight (kahub.go)
+	done    chan struct{}
+	once    sync.Once
+	errMu   sync.Mutex
+	err     error
+	onClose []func(error)
+}
+
+// Dial connects and authenticates.
+func Dial(ctx context.Context, cfg Config) (*Conn, error) {
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 15 * time.Second
+	}
+	var authMethods []ssh.AuthMethod
+	authBy := ""
+	if cfg.Signer != nil {
+		authMethods = append(authMethods, ssh.PublicKeys(cfg.Signer))
+		authBy = cfg.Signer.PublicKey().Type()
+	}
+	var agentConn net.Conn
+	if cfg.UseAgent {
+		if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+			if c, err := net.Dial("unix", sock); err == nil {
+				agentConn = c
+				authMethods = append(authMethods, ssh.PublicKeysCallback(agent.NewClient(c).Signers))
+				if authBy == "" {
+					authBy = "agent"
+				}
+			}
+		}
+	}
+	if cfg.Password != "" {
+		pw := cfg.Password
+		authMethods = append(authMethods,
+			ssh.Password(pw),
+			ssh.KeyboardInteractive(func(name, instruction string, questions []string, echos []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				for i := range questions {
+					answers[i] = pw
+				}
+				return answers, nil
+			}))
+		if authBy == "" {
+			authBy = "password"
+		}
+	}
+	if agentConn != nil {
+		defer agentConn.Close()
+	}
+	if len(authMethods) == 0 {
+		return nil, errors.New("no authentication method configured")
+	}
+
+	hostPort := cfg.HostPort()
+	sc := &ssh.ClientConfig{
+		User:            cfg.User,
+		Auth:            authMethods,
+		HostKeyCallback: hostKeyCallback(cfg, hostPort),
+		Timeout:         cfg.Timeout,
+	}
+	if cfg.KnownHosts != nil {
+		if t, _, ok := cfg.KnownHosts.Lookup(hostPort); ok {
+			// Ask for the pinned algorithm so the server presents the same key.
+			sc.HostKeyAlgorithms = algorithmsFor(t)
+		}
+	}
+
+	// No TCP keepalive: the SSH keepalive below already detects dead
+	// connections, and Go's default (a probe every 15 s of silence) would
+	// wake a phone's radio far more often than needed.
+	d := net.Dialer{Timeout: cfg.Timeout, KeepAlive: -1}
+	raw, err := d.DialContext(ctx, "tcp", hostPort)
+	if err != nil {
+		return nil, err
+	}
+	// Abort the handshake if ctx is cancelled.
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	start := time.Now()
+	cc, chans, reqs, err := ssh.NewClientConn(raw, hostPort, sc)
+	stop()
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	c := &Conn{Client: ssh.NewClient(cc, chans, reqs), cfg: cfg, done: make(chan struct{}), authBy: authBy}
+	c.latency.Store(int64(time.Since(start) / 4)) // rough until first keepalive
+	go func() {
+		err := c.Client.Wait()
+		c.finish(err)
+	}()
+	// Measure once right away so the UI gets a real latency quickly; beat
+	// then schedules the regular keepalives (kahub.go).
+	go c.beat()
+	return c, nil
+}
+
+func algorithmsFor(keyType string) []string {
+	switch keyType {
+	case ssh.KeyAlgoRSA:
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	default:
+		return []string{keyType}
+	}
+}
+
+func hostKeyCallback(cfg Config, hostPort string) ssh.HostKeyCallback {
+	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		fp := ssh.FingerprintSHA256(key)
+		b64 := base64.StdEncoding.EncodeToString(key.Marshal())
+		req := HostKeyRequest{Host: hostPort, KeyType: key.Type(), Fingerprint: fp}
+		if cfg.KnownHosts != nil {
+			if _, pinned, ok := cfg.KnownHosts.Lookup(hostPort); ok {
+				if pinned == b64 {
+					return nil
+				}
+				req.Changed = true
+				if raw, err := base64.StdEncoding.DecodeString(pinned); err == nil {
+					if old, err := ssh.ParsePublicKey(raw); err == nil {
+						req.OldFingerprint = ssh.FingerprintSHA256(old)
+					}
+				}
+			}
+		}
+		if cfg.ConfirmHostKey == nil || !cfg.ConfirmHostKey(req) {
+			return ErrHostKeyRejected
+		}
+		if cfg.KnownHosts != nil {
+			cfg.KnownHosts.Pin(hostPort, key.Type(), b64, fp)
+		}
+		return nil
+	}
+}
+
+// untilAligned is the time from now to the next multiple of d on the wall
+// clock. Every connection with the same interval wakes at the same moments,
+// so a phone's radio powers up once per interval for all sessions instead
+// of once per session at scattered times. A tick closer than d/4 is skipped
+// so a fresh connection doesn't ping twice in quick succession.
+func untilAligned(now time.Time, d time.Duration) time.Duration {
+	next := now.Truncate(d).Add(d)
+	if next.Sub(now) < d/4 {
+		next = next.Add(d)
+	}
+	return next.Sub(now)
+}
+
+// Poke sends a keepalive now (and, through it, picks the normal interval
+// again after an idle spell). Coming back from the background, it finds a
+// connection that died meanwhile at once instead of at the next tick.
+func (c *Conn) Poke() {
+	select {
+	case <-c.done:
+	default:
+		hub.schedule(c, time.Now())
+	}
+}
+
+func (c *Conn) ping(timeout time.Duration) error {
+	res := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, _, err := c.Client.SendRequest("keepalive@openssh.com", true, nil)
+		res <- err
+	}()
+	select {
+	case err := <-res:
+		// Servers reply with failure to unknown requests; any reply is alive.
+		// SendRequest only errors when the transport is gone.
+		if err != nil {
+			return err
+		}
+		c.latency.Store(int64(time.Since(start)))
+		return nil
+	case <-time.After(timeout * 2):
+		return errors.New("server not responding")
+	case <-c.done:
+		return io.EOF
+	}
+}
+
+// Latency returns the last measured round-trip time.
+func (c *Conn) Latency() time.Duration { return time.Duration(c.latency.Load()) }
+
+// AuthMethod describes what authenticated the session (e.g. "ssh-ed25519").
+func (c *Conn) AuthMethod() string { return c.authBy }
+
+// Config returns the dial configuration.
+func (c *Conn) Config() Config { return c.cfg }
+
+// Done is closed when the connection ends.
+func (c *Conn) Done() <-chan struct{} { return c.done }
+
+// Err returns why the connection ended.
+func (c *Conn) Err() error {
+	c.errMu.Lock()
+	defer c.errMu.Unlock()
+	return c.err
+}
+
+// OnClose registers f to run when the connection ends.
+func (c *Conn) OnClose(f func(error)) {
+	c.errMu.Lock()
+	defer c.errMu.Unlock()
+	c.onClose = append(c.onClose, f)
+}
+
+func (c *Conn) finish(err error) {
+	c.once.Do(func() {
+		c.errMu.Lock()
+		c.err = err
+		fns := c.onClose
+		c.errMu.Unlock()
+		close(c.done)
+		hub.remove(c)
+		for _, f := range fns {
+			f(err)
+		}
+	})
+}
+
+// Close terminates the connection.
+func (c *Conn) Close() error {
+	c.sftpMu.Lock()
+	if c.sftp != nil {
+		c.sftp.Close()
+		c.sftp = nil
+	}
+	c.sftpMu.Unlock()
+	err := c.Client.Close()
+	c.finish(nil)
+	return err
+}
+
+// drain is io.Discard with a small buffer. Each open channel keeps one for as
+// long as it lives, to wait for error output that hardly ever comes, and
+// io.Discard's is 8 KiB.
+type drain struct{}
+
+func (drain) Write(p []byte) (int, error) { return len(p), nil }
+
+func (drain) ReadFrom(r io.Reader) (n int64, err error) {
+	buf := make([]byte, 256)
+	for {
+		m, err := r.Read(buf)
+		n += int64(m)
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+	}
+}
+
+// SFTP returns a shared SFTP client, opening it on first use.
+func (c *Conn) SFTP() (*sftp.Client, error) {
+	c.sftpMu.Lock()
+	defer c.sftpMu.Unlock()
+	if c.sftp != nil {
+		return c.sftp, nil
+	}
+	cl, err := sftp.NewClient(c.Client,
+		sftp.UseConcurrentReads(true),
+		sftp.UseConcurrentWrites(true),
+		sftp.MaxConcurrentRequestsPerFile(64),
+		sftp.CopyStderrTo(drain{}))
+	if err != nil {
+		return nil, err
+	}
+	c.sftp = cl
+	go func() {
+		cl.Wait()
+		c.sftpMu.Lock()
+		if c.sftp == cl {
+			c.sftp = nil
+		}
+		c.sftpMu.Unlock()
+	}()
+	return cl, nil
+}
+
+// Run executes cmd and returns stdout (stderr is appended on failure).
+func (c *Conn) Run(ctx context.Context, cmd string) ([]byte, error) {
+	s, err := c.Client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	var out, errb bytes.Buffer
+	s.Stdout, s.Stderr = &out, &errb
+	stop := context.AfterFunc(ctx, func() { s.Close() })
+	defer stop()
+	if err := s.Run(cmd); err != nil {
+		if errb.Len() > 0 {
+			return out.Bytes(), fmt.Errorf("%w: %s", err, bytes.TrimSpace(errb.Bytes()))
+		}
+		return out.Bytes(), err
+	}
+	return out.Bytes(), nil
+}
+
+// Shell is an interactive PTY session.
+type Shell struct {
+	sess   *ssh.Session
+	Stdin  io.WriteCloser
+	Stdout io.Reader
+}
+
+// OpenShell starts a login shell on a PTY of the given size.
+func (c *Conn) OpenShell(cols, rows int) (*Shell, error) {
+	s, err := c.Client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	modes := ssh.TerminalModes{
+		ssh.ECHO:          1,
+		ssh.TTY_OP_ISPEED: 115200,
+		ssh.TTY_OP_OSPEED: 115200,
+	}
+	s.Setenv("LANG", "C.UTF-8")
+	s.Setenv("COLORTERM", "truecolor")
+	if err := s.RequestPty("xterm-256color", rows, cols, modes); err != nil {
+		s.Close()
+		return nil, err
+	}
+	in, err := s.StdinPipe()
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	out, err := s.StdoutPipe()
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.Stderr = drain{} // PTY merges stderr into stdout
+	if err := s.Shell(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return &Shell{sess: s, Stdin: in, Stdout: out}, nil
+}
+
+// Resize informs the server of a new terminal size.
+func (s *Shell) Resize(cols, rows int) error { return s.sess.WindowChange(rows, cols) }
+
+// Wait blocks until the remote shell exits.
+func (s *Shell) Wait() error { return s.sess.Wait() }
+
+// Close ends the shell session.
+func (s *Shell) Close() error { return s.sess.Close() }

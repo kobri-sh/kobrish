@@ -1,0 +1,117 @@
+# Builds the desktop apps and publishes a GitHub release when a tag like
+# v1.0.0-b2 or v1.0.0-beta-2 is pushed. The tag must match VERSION, CHANNEL and BUILD_NUMBER (make tag
+# creates it). Desktop apps compare their build number with the latest
+# release's tag to announce updates, so never reuse or lower a build number.
+#
+# Optional secrets (signing is off until they exist):
+#   MAC_SIGNKEY, NOTARY_ID, NOTARY_PASS, NOTARY_TEAM  macOS signing/notarizing
+name: release
+
+on:
+  push:
+    tags: ["v*-b*"]
+
+permissions:
+  contents: write
+
+# A tag pushed again replaces the build under way.
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.x"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches VERSION and BUILD_NUMBER
+        run: |
+          want="$(make -s --no-print-directory print-tag)"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "tag $GITHUB_REF_NAME, files say $want"; exit 1; }
+      - uses: actions/setup-go@v7
+        with: {go-version: "${{ env.GO_VERSION }}"}
+      - name: Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
+      - run: go vet ./...
+      - run: go test -short ./...
+
+  linux-windows:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: {go-version: "${{ env.GO_VERSION }}"}
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev nsis
+          go install gioui.org/cmd/gogio@latest
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+      - name: Build
+        env:
+          KOBRISH_REPO: ${{ github.repository }}
+        # The end of the output also goes into an annotation, which can be read without signing in.
+        run: |
+          set -o pipefail
+          scripts/build.sh --no-bump linux windows 2>&1 | tee "$RUNNER_TEMP/log" ||
+            { echo "::error::$(tail -40 "$RUNNER_TEMP/log" | awk '{gsub("%","%25"); printf "%s%%0A", $0}')"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-windows
+          path: |
+            build/linux/v*/
+            build/windows/v*/
+
+  macos:
+    needs: check
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: {go-version: "${{ env.GO_VERSION }}"}
+      - run: go install gioui.org/cmd/gogio@latest
+      - name: Build
+        env:
+          KOBRISH_REPO: ${{ github.repository }}
+          KOBRISH_MAC_SIGNKEY: ${{ secrets.MAC_SIGNKEY }}
+          KOBRISH_NOTARY_ID: ${{ secrets.NOTARY_ID }}
+          KOBRISH_NOTARY_PASS: ${{ secrets.NOTARY_PASS }}
+          KOBRISH_NOTARY_TEAM: ${{ secrets.NOTARY_TEAM }}
+        # The end of the output also goes into an annotation, which can be read without signing in.
+        run: |
+          set -o pipefail
+          scripts/build.sh --no-bump macos 2>&1 | tee "$RUNNER_TEMP/log" ||
+            { echo "::error::$(tail -40 "$RUNNER_TEMP/log" | awk '{gsub("%","%25"); printf "%s%%0A", $0}')"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: build/macos/v*/
+
+  publish:
+    needs: [linux-windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {path: dist}
+      - name: Collect release files
+        run: |
+          mkdir out
+          find dist -maxdepth 4 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.exe' \
+            -o -name '*.dmg' -o -name '*.rb' \) -exec cp {} out/ \;
+          (cd out && sha256sum * > SHA256SUMS)
+          # Package-manager manifests, for submitting by hand (packaging/README.md).
+          (cd dist && find . -type d \( -name winget -o -name scoop \) | tar -czf ../out/manifests.tar.gz -T -)
+      # Betas are published as ordinary releases: the apps ask GitHub for the latest
+      # release, which leaves out those marked "pre-release".
+      - name: Publish release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "KobriSH ${GITHUB_REF_NAME#v}" --generate-notes
+          fi

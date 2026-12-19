@@ -1,0 +1,4 @@
+# Build output (scripts/build.sh).
+/build/
+# gogio leaves Windows resources behind on a failed build
+/cmd/kobrish/*.syso

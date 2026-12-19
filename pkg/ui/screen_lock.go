@@ -1,0 +1,266 @@
+package ui
+
+import (
+	"image"
+	"image/color"
+	"unicode/utf8"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"github.com/kobri-sh/kobrish/pkg/i18n"
+	"github.com/kobri-sh/kobrish/pkg/store"
+)
+
+type lockScreen struct {
+	pw, pw2  *Field
+	submit   widget.Clickable
+	langBtn  widget.Clickable
+	themeBtn widget.Clickable
+	resetBtn widget.Clickable
+	busy     bool
+	err      string
+	create   bool
+	focused  bool
+	list     widget.List
+}
+
+func (l *lockScreen) init(u *UI) {
+	l.create = !store.Exists(u.plat.DataDir)
+	l.pw = newField("", true)
+	l.pw.Secret = true
+	l.pw.LTR = true
+	l.pw2 = newField("", true)
+	l.pw2.Secret = true
+	l.pw2.LTR = true
+}
+
+func (l *lockScreen) reset() {
+	l.pw.Editor.SetText("")
+	l.pw2.Editor.SetText("")
+	l.err, l.busy, l.focused = "", false, false
+}
+
+const minPassword = 8
+
+func (l *lockScreen) Layout(gtx C, u *UI) D {
+	th := u.th
+	if l.langBtn.Clicked(gtx) {
+		if i18n.Lang() == i18n.Arabic {
+			u.prefs.Language = i18n.English
+		} else {
+			u.prefs.Language = i18n.Arabic
+		}
+		u.savePrefs()
+	}
+	if l.themeBtn.Clicked(gtx) {
+		if u.dark() {
+			u.prefs.Theme = "light"
+		} else {
+			u.prefs.Theme = "dark"
+		}
+		u.savePrefs()
+	}
+	if l.resetBtn.Clicked(gtx) {
+		u.confirmReset()
+	}
+	l.pw.Label = i18n.T("lock.password")
+	l.pw2.Label = i18n.T("lock.confirm")
+	submitted := false
+	for _, f := range []*Field{l.pw, l.pw2} {
+		for {
+			ev, ok := f.Editor.Update(gtx)
+			if !ok {
+				break
+			}
+			if _, ok := ev.(widget.SubmitEvent); ok {
+				if f == l.pw && l.create {
+					gtx.Execute(key.FocusCmd{Tag: &l.pw2.Editor})
+				} else {
+					submitted = true
+				}
+			}
+		}
+	}
+	if (l.submit.Clicked(gtx) || submitted) && !l.busy {
+		l.doSubmit(u)
+	}
+	if !l.focused {
+		gtx.Execute(key.FocusCmd{Tag: &l.pw.Editor})
+		l.focused = true
+	}
+
+	return layout.Stack{}.Layout(gtx,
+		layout.Stacked(func(gtx C) D {
+			gtx.Constraints.Min = gtx.Constraints.Max
+			l.list.Axis = layout.Vertical
+			return layout.Center.Layout(gtx, func(gtx C) D {
+				return th.List(gtx, &l.list, 1, func(gtx C, _ int) D {
+					return layout.Center.Layout(gtx, func(gtx C) D {
+						gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						// Top room for the language/theme buttons overlaid above.
+						return layout.Inset{Top: 64, Bottom: 24, Left: 24, Right: 24}.Layout(gtx, func(gtx C) D { return l.form(gtx, u) })
+					})
+				})
+			})
+		}),
+		layout.Expanded(func(gtx C) D {
+			// The button sits on the side its label is read from: "English"
+			// on the left, "العربية" on the right. The theme toggle takes
+			// the other end. Laid out without mirroring, so the sides are
+			// fixed whatever the current direction.
+			return layout.N.Layout(gtx, func(gtx C) D {
+				return layout.UniformInset(12).Layout(gtx, func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					label, langLeft := "العربية", false
+					if i18n.Lang() == i18n.Arabic {
+						label, langLeft = "English", true
+					}
+					lang := rigid(func(gtx C) D { return button(gtx, th, &l.langBtn, btnOutline, nil, label) })
+					theme := rigid(func(gtx C) D {
+						return tipButton(gtx, th, &l.themeBtn, icDarkMode, 24, 44, th.P.TextSec, i18n.T("tip.theme"))
+					})
+					gap := flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} })
+					if !langLeft {
+						lang, theme = theme, lang
+					}
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, lang, gap, theme)
+				})
+			})
+		}),
+	)
+}
+
+func (l *lockScreen) form(gtx C, u *UI) D {
+	th := u.th
+	title, sub := i18n.T("lock.unlock.title"), i18n.T("lock.unlock.sub")
+	if l.create {
+		title, sub = i18n.T("lock.create.title"), i18n.T("lock.create.sub")
+	}
+	return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+		rigid(func(gtx C) D {
+			s := gtx.Dp(84)
+			fillRRect(gtx, image.Rect(0, 0, s, s), gtx.Dp(26), th.P.Primary)
+			gtx.Constraints = layout.Exact(image.Pt(s, s))
+			return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, icTerminal, 50, th.P.OnPrimary) })
+		}),
+		spacerH(18),
+		rigid(func(gtx C) D { return centered(gtx, th, 26, i18n.T("app.name"), th.P.Text, true) }),
+		spacerH(6),
+		rigid(func(gtx C) D { return centered(gtx, th, 17, title, th.P.Text, true) }),
+		spacerH(6),
+		rigid(func(gtx C) D { return centered(gtx, th, 14, sub, th.P.TextSec, false) }),
+		spacerH(22),
+		rigid(func(gtx C) D { return l.pw.Layout(gtx, th) }),
+		rigid(func(gtx C) D {
+			if !l.create {
+				return D{}
+			}
+			return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D { return l.pw2.Layout(gtx, th) })
+		}),
+		rigid(func(gtx C) D {
+			if l.err == "" {
+				return D{}
+			}
+			return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D { return centered(gtx, th, 14, l.err, th.P.Danger, false) })
+		}),
+		spacerH(20),
+		rigid(func(gtx C) D {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			if l.busy {
+				return layout.Center.Layout(gtx, func(gtx C) D {
+					gtx.Constraints.Max = image.Pt(gtx.Dp(36), gtx.Dp(36))
+					ld := material.Loader(th.Theme)
+					ld.Color = th.P.Primary
+					return ld.Layout(gtx)
+				})
+			}
+			label := i18n.T("lock.unlock")
+			if l.create {
+				label = i18n.T("lock.create")
+			}
+			return button(gtx, th, &l.submit, btnFilled, icLock, label)
+		}),
+		spacerH(14),
+		rigid(func(gtx C) D {
+			if l.create {
+				return centered(gtx, th, 12, i18n.T("lock.create.note"), th.P.TextMuted, false)
+			}
+			return button(gtx, th, &l.resetBtn, btnText, nil, i18n.T("lock.forgot"))
+		}),
+	)
+}
+
+func (l *lockScreen) doSubmit(u *UI) {
+	pw := l.pw.Editor.Text()
+	l.err = ""
+	if l.create {
+		if utf8.RuneCountInString(pw) < minPassword {
+			l.err = i18n.F("lock.tooshort", minPassword)
+			return
+		}
+		if pw != l.pw2.Editor.Text() {
+			l.err = i18n.T("lock.mismatch")
+			return
+		}
+	} else if pw == "" {
+		return
+	}
+	l.busy = true
+	dir := u.plat.DataDir
+	create := l.create
+	existing := u.vault
+	go func() {
+		var v *store.Vault
+		var finish func() error
+		var err error
+		switch {
+		case existing != nil:
+			finish, err = existing.Unlock(pw)
+			v = existing
+		case create:
+			v, err = store.Create(dir, pw)
+		default:
+			v, err = store.Open(dir, pw)
+		}
+		u.post(func() {
+			l.busy = false
+			if existing != u.vault {
+				return // the vault was deleted meanwhile
+			}
+			if err == nil && finish != nil {
+				err = finish()
+			}
+			if u.storeGone(err) {
+				return
+			}
+			if err != nil {
+				switch err {
+				case store.ErrWrongPassword:
+					l.err = i18n.T("lock.wrong")
+				case store.ErrNewerVault:
+					l.err = i18n.T("lock.newer")
+				case store.ErrBusy:
+					l.err = i18n.T("err.busy")
+				case store.ErrExists:
+					l.create = false
+					l.err = i18n.T("lock.exists")
+					l.pw2.Editor.SetText("")
+				default:
+					l.err = errText(err)
+				}
+				l.pw.Editor.SetText("")
+				l.focused = false
+				return
+			}
+			l.create = false
+			l.reset()
+			u.unlocked(v)
+		})
+	}()
+}
+
+var _ = color.NRGBA{}

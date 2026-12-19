@@ -1,0 +1,85 @@
+# Linux packages (.deb and .rpm) for KobriSH, built by scripts/build.sh:
+#   nfpm package -f packaging/linux/nfpm.yaml -p deb|rpm
+# ${...} values come from the environment the build script sets; file paths
+# are relative to the staging folder the script runs nfpm in.
+# Keep the package name, paths and version scheme stable: installing a new
+# build over an old one must just work (see CLAUDE.md, compatibility).
+name: kobrish
+arch: ${KOBRISH_ARCH}
+platform: linux
+version: ${KOBRISH_VERSION}
+prerelease: ${KOBRISH_PRERELEASE}
+release: ${KOBRISH_BUILD}
+section: net
+priority: optional
+maintainer: ${KOBRISH_MAINTAINER}
+description: |
+  SSH, SFTP and terminal client
+  KobriSH browses servers over SFTP like a file manager: upload,
+  download, rename, permissions and a transfer queue. It also has tabbed
+  terminals, port forwarding, live server stats and an encrypted vault for
+  passwords and keys.
+vendor: KobriSH
+license: Apache-2.0
+
+contents:
+  - src: ./kobrish
+    dst: /usr/bin/kobrish
+    file_info: {mode: 0755}
+  - src: ./kobrish.desktop
+    dst: /usr/share/applications/kobrish.desktop
+  - src: ./icons/48/kobrish.png
+    dst: /usr/share/icons/hicolor/48x48/apps/kobrish.png
+  - src: ./icons/64/kobrish.png
+    dst: /usr/share/icons/hicolor/64x64/apps/kobrish.png
+  - src: ./icons/128/kobrish.png
+    dst: /usr/share/icons/hicolor/128x128/apps/kobrish.png
+  - src: ./icons/256/kobrish.png
+    dst: /usr/share/icons/hicolor/256x256/apps/kobrish.png
+  - src: ./icons/512/kobrish.png
+    dst: /usr/share/icons/hicolor/512x512/apps/kobrish.png
+  - src: ./copyright
+    dst: /usr/share/doc/kobrish/copyright
+  - src: ./THIRD-PARTY-LICENSES.txt
+    dst: /usr/share/doc/kobrish/THIRD-PARTY-LICENSES.txt
+  - src: ./NOTICE
+    dst: /usr/share/doc/kobrish/NOTICE
+  - src: ./changelog.Debian.gz
+    dst: /usr/share/doc/kobrish/changelog.Debian.gz
+    packager: deb
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.34)
+      - libegl1
+      - libwayland-client0
+      - libwayland-cursor0
+      - libwayland-egl1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxfixes3
+    recommends:
+      - libvulkan1
+  rpm:
+    # Library names rather than package names: Fedora and openSUSE name
+    # the packages differently, but both resolve these.
+    depends:
+      - libc.so.6(GLIBC_2.34)(64bit)
+      - libEGL.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-cursor.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libXcursor.so.1()(64bit)
+      - libXfixes.so.3()(64bit)
+
+rpm:
+  group: Applications/Internet
+  summary: SSH, SFTP and terminal client

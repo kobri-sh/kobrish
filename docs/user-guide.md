@@ -1,0 +1,416 @@
+# KobriSH user guide
+
+<p align="center">
+  <b>English</b> ·
+  <a href="user-guide.ar.md">العربية</a>
+</p>
+
+KobriSH lets you work on your servers over SSH: browse and move files, type in terminals, forward ports and
+see how each server is doing. It runs on Linux, Windows, macOS and Android.
+
+This guide covers the computer and the phone versions. Where they differ, it says so.
+
+## Contents
+
+1. [First start: the master password](#1-first-start-the-master-password)
+2. [Add a server](#2-add-a-server)
+3. [The home page](#3-the-home-page)
+4. [Files](#4-files)
+5. [Terminal](#5-terminal)
+6. [SSH keys](#6-ssh-keys)
+7. [Tunnels](#7-tunnels)
+8. [Favorites and transfers](#8-favorites-and-transfers)
+9. [Settings](#9-settings)
+10. [Sync between devices](#10-sync-between-devices)
+11. [Keyboard shortcuts](#11-keyboard-shortcuts)
+12. [Your data](#12-your-data)
+13. [When something goes wrong](#13-when-something-goes-wrong)
+
+The pictures show a computer unless they say "phone". Every picture is also in Arabic in the Arabic guide.
+
+## 1. First start: the master password
+
+The first time KobriSH opens, it asks you to choose a **master password**, then **Create vault**. The password
+must be at least 8 characters long.
+
+Everything you save in KobriSH is kept in an encrypted vault on your device: servers, passwords, keys, tunnels
+and settings. The master password opens it.
+
+![The first start: choose a master password and press Create vault](guide/en-01-create.png)
+
+> **There is no way to recover the master password.** If you forget it, the only way back in is
+> **Forgot password?** on the lock screen. It resets the app and deletes everything saved in it. Files you
+> downloaded are not touched.
+
+Each later start shows the **Locked** screen. Enter the password and press **Unlock**.
+
+![The Locked screen](guide/en-02-unlock.png)
+
+## 2. Add a server
+
+Press **Add server** (the "+" button on the home page). Fill in:
+
+| Field | What to enter |
+|---|---|
+| Name (optional) | A label such as "Web server". Empty means the address is shown. |
+| Host | Only the name or IP address, for example `example.com` or `192.168.1.10`. |
+| Port | Usually `22`. |
+| User | The account on the server, for example `demo`. |
+| Authentication | **Password**, **Key** or **SSH agent** (see below). |
+| Start folder (optional) | The folder to open first. Empty means your home folder. |
+
+- **Password**: type it, or leave it empty to be asked each time you connect.
+- **Key**: choose one of your saved keys, or make or import one ([SSH keys](#6-ssh-keys)).
+- **SSH agent** (computers): uses the keys of the SSH agent already running on your computer.
+
+Press **Save & connect**.
+
+![The Add server form](guide/en-03-add-server.png)
+
+### The first connection
+
+The first time you connect to a server, KobriSH shows **Unknown server** with the server's fingerprint. Check
+it with the server's owner if you can, then press **Trust & connect**. KobriSH remembers the server's key from
+then on.
+
+![Unknown server, with the fingerprint and Trust & connect](guide/en-04-host-key.png)
+
+If a server you trusted shows a different key later, you see **Host key changed!**. This can mean someone is
+intercepting the connection. Press **Replace & connect** only if you know the key was changed on purpose, for
+example after the server was reinstalled.
+
+## 3. The home page
+
+The home page lists your **Servers**, the **Active Sessions** and the **Recent SFTP Transfers**. Type in
+**Search servers** to find one quickly.
+
+![The home page with a connected server](guide/en-05-home.png)
+
+Each server card has a menu with:
+
+- **Browse files** and **Open terminal**
+- **Edit**, **Duplicate** (a copy to change, handy for similar servers) and **Delete**
+- **Add to favorites**
+
+Once connected, the server's files page shows its state: disk, memory, CPU, how long it has been running, and
+the latency (the time a message takes to get there and back). Its terminal page shows CPU and memory in a strip.
+
+If a server can't be reached, its card shows **Retry** and **Edit**, so you can fix the address or password.
+
+**Moving around**
+
+- **Computer:** the bar at the side leads to Home, Terminals, SFTP Browser, Key Manager, Tunnels, Favorites
+  and Settings.
+- **Phone:** the bar at the bottom leads to Connections, Files, Terminals and Settings. Keys, Tunnels,
+  Favorites and Transfers are tiles on the home page.
+
+## 4. Files
+
+### Server and local files
+
+- **Computer:** the server's files and your computer's files can be side by side. The local pane starts
+  minimized to a strip; click it to open it. Each pane has buttons to **Maximize** or **Minimize** it.
+- **Phone:** a **Server / Local** switch at the top chooses which files are shown. On Android, the first time
+  you open the local files, press **Allow access** and turn on access to all files.
+
+The pane you used last has a green border. The search box and Ctrl+L act on that pane.
+
+![A server's files, with its state at the top and a terminal beside them](guide/en-06-files.png)
+
+![The server's files and the computer's files side by side](guide/en-06b-local.png)
+
+| Phone |
+|---|
+| <img src="guide/en-23-phone-files.png" width="300" alt="Files on a phone"> |
+
+### Moving through folders
+
+- Open a folder with a click (a tap on phones). The arrow goes **up one folder**.
+- **Type a path:** click the empty part of the path bar, the pencil, or press Ctrl+L. Type the path and press
+  Enter.
+- **Search in this folder**, **Sort by** name, size, type or date, and **Show hidden files** are in the
+  toolbar and its menu.
+
+### Working with files
+
+- **New file or folder**: the "+" button.
+- **Select** files with the check box beside each one, or by holding a file. On a computer a single click
+  also selects a file (a click on a folder opens it). While files are selected, each click adds or removes
+  one. The bar then shows how many are selected, with **Download** (or **Upload** for local files),
+  **Rename** and **Delete**.
+- A file's menu also has **Permissions** (change who can read, write and run it), **Copy path**,
+  **Add to favorites** and **Open terminal here**.
+- **Upload:** select files in the local pane and press **Upload**, or press **Upload from device** (the
+  paperclip) in the server pane and pick one or more files.
+- **Download:** the file goes to the local pane's folder when it is shown. Otherwise it goes to your
+  downloads folder, `Downloads/KobriSH`, which you can change in [Settings](#9-settings). On Android you
+  choose where to save it.
+
+![Three files selected: the bar shows Download, Rename and Delete](guide/en-07-select.png)
+
+![A file's menu](guide/en-08-file-menu.png)
+
+### Editing and opening files
+
+- **Edit** opens a text file in the built-in editor. Files over 2 MB and files that aren't text can't be
+  edited there. If you leave with unsaved changes, KobriSH asks first.
+- **Computer:** double-click a file, or choose **Open**, to open it in your usual app. When you save it there,
+  KobriSH asks **Save changes to the server?**. Press **Upload** to send it back, or **Not now**. If the file
+  also changed on the server in the meantime, it warns you before replacing it. Programs and scripts are never
+  run.
+
+![A text file in the built-in editor](guide/en-09-editor.png)
+
+### The transfer queue
+
+Uploads and downloads go into a queue at the bottom. Several files are copied at the same time. A transfer
+that was cut off continues where it stopped, and each one can be cancelled. **Clear finished** empties the list.
+The **Transfers** page keeps the history.
+
+## 5. Terminal
+
+### Opening a terminal
+
+Press **Open terminal** on a server, or the terminal button on its files page. If a terminal is already open,
+KobriSH takes you back to it. **Open terminal here** on a folder starts a new one in that folder.
+
+On a computer, every server opens with a terminal in a panel next to its files. The panel has buttons to
+**Move to the bottom** or **Move to the side**, to maximize it, and to **Hide the panel**. Drag its edge to
+change its size.
+
+![The terminal panel at the bottom, with two tabs](guide/en-10-terminal.png)
+
+### Tabs
+
+- **+**, or Ctrl+Shift+T, opens a new tab in the same folder.
+- **Rename a tab:** double-click or right-click it on a computer, or hold it on a phone, then choose
+  **Rename Tab**. Leave the name empty to go back to the server's name and the tab number. Names last until
+  you close the app, and survive a reconnect.
+- A tab closes by itself when you type `exit`. If the connection drops, the tab stays and comes back with
+  the connection.
+
+### Copy, paste and the menu
+
+The terminal works like GNOME Terminal:
+
+- Select text with the mouse, then **Copy** with Ctrl+Shift+C. Paste with Ctrl+Shift+V. Selecting alone
+  doesn't copy; the middle mouse button pastes the last selection.
+- Right-click opens the menu: **Copy**, **Paste**, **Select All**, **Copy screen**, **Find…**,
+  **Read-Only**, **Zoom In**, **Zoom Out**, **Normal Size**, **Full Screen**, **New Tab**, **Close Tab**,
+  **File Manager** and **Preferences**.
+- Ctrl+click a link to open it, or right-click it for **Open Link** and **Copy Link**.
+- Programs that use the mouse, such as tmux, vim and htop, get your clicks and scrolling. Hold Shift to
+  select text in them.
+
+### On a phone
+
+- A row above the keyboard has **ESC**, **TAB**, **CTRL**, **ALT**, the arrows, **HOME**, **END**,
+  **PGUP**, **PGDN** and common symbols such as `|` `/` `-` `~`. Tap **CTRL** or **ALT**, then a letter.
+- Hold a word to select it and open the menu.
+- Drag a finger to scroll, in tmux and vim too.
+
+<img src="guide/en-24-phone-terminal.png" width="300" alt="A terminal on a phone">
+
+### Several terminals at once
+
+On a computer, start KobriSH a second time to open another window. Both windows share the same servers,
+settings and master password, and a change in one shows in the other.
+
+## 6. SSH keys
+
+A key lets you sign in without typing a password. Open **Key Manager** (on phones the **Keys** tile).
+
+- **Generate key**: pick a name and a type. **Ed25519 (recommended)** suits almost every server.
+- **Import key**: paste a private key, **Load from file**, or on a computer pick one of the **Keys found in
+  ~/.ssh**. Enter the passphrase if the key has one. A key you already saved isn't added twice.
+
+Each key's menu has:
+
+- **Install on server**: adds the key to a server's allowed keys, so you can use it to sign in there.
+- **Copy public key**: to paste into a hosting panel or send to a server's administrator.
+- **Copy private key**: anyone who has it can sign in to your servers, so only paste it somewhere safe.
+- **Delete**: servers that used the key will need another one.
+
+![Key Manager](guide/en-11-keys.png)
+
+![Import key, with a key found in ~/.ssh](guide/en-12-import-key.png)
+
+## 7. Tunnels
+
+A tunnel forwards a port through one of your servers. Open **Tunnels** and press **Add tunnel**:
+
+| Type | What it does | Example |
+|---|---|---|
+| **Local** | A port on this device leads to a host the server can reach. | Open a database that only the server can reach, at `localhost:5432`. |
+| **Remote** | A port on the server leads back to a host this device can reach. | Show a site running on your computer to the server. |
+| **SOCKS proxy** | A SOCKS5 proxy on this device that sends traffic through the server. | Browse as if you were at the server. |
+
+Fill in **Via server**, the **Listen port** (and **Listen address** if needed), and, for Local and Remote, the
+**Target host** and **Target port**.
+
+- The switch on each tunnel starts and stops it.
+- **Start when connected** starts the tunnel every time you connect to its server.
+- A running tunnel shows how many connections are open and how much data has passed.
+
+![Tunnels](guide/en-13-tunnels.png)
+
+## 8. Favorites and transfers
+
+- **Favorites:** star servers and folders to find them quickly on the **Favorites** page. A folder favorite
+  takes you straight to that folder.
+- **Transfers:** the history of your uploads and downloads. **Clear history** empties it.
+
+![Favorites](guide/en-14-favorites.png)
+
+![Transfers](guide/en-15-transfers.png)
+
+## 9. Settings
+
+| Section | Settings |
+|---|---|
+| **Appearance** | **Language** (System, English, العربية), **Theme** (System, Light, Dark). |
+| **Terminal** | **Terminal font size**; **Terminal colors**: background, text, cursor, selection and the 16 colors of the palette. Tap any color to pick a new one, or type a code such as `#1E1E2E`. **Reset colors** brings back the defaults. The colors apply to all servers. |
+| **Files** | **Show hidden files**, **Confirm before deleting**, **Parallel transfers** (how many files are copied at once), **Folder item counts** (Always, Wi-Fi only or Off), **Download folder** (computers). |
+| **Connection** | **Keep-alive interval** (how often KobriSH checks the connection and measures latency); **Close in background** (phones: closes connections after a while in the background and reconnects when you return, with terminals back in their folders); **Known hosts** (the servers you trusted; tap one to **Forget** its key). |
+| **Sync** | **Sync between devices**: see [Sync between devices](#10-sync-between-devices). |
+| **Security** | **Auto-lock** (lock after a time without use, or Never), **Change master password**, **Lock** (lock now; Ctrl+Shift+L on a computer). |
+| **About** | Version, **Check for updates** (computers, once a day), **Check now**, **Privacy policy**, and **Reset KobriSH?**. |
+
+When a new version is out, a computer shows a message and a row in **About** with a link to the download page.
+Install the new version over the old one; your servers and settings stay.
+
+![Settings](guide/en-16-settings.png)
+
+## 10. Sync between devices
+
+Sync keeps your servers, keys, tunnels, favorites and settings the same on your computers and phone. Each
+device keeps its own master password. Transfers, the download folder and the terminal panel's place stay
+on each device.
+
+Everything is encrypted before it leaves the device. There is no KobriSH server: the data goes either to a
+server of yours or straight to the other device over Wi-Fi.
+
+Open **Settings › Sync › Sync between devices**. The menu offers:
+
+![The sync menu: through one of my servers, over Wi-Fi, or join a nearby device](guide/en-17-sync-menu.png)
+
+### Through one of your servers
+
+Choose **Through one of my servers**, then the server to **Keep the sync file on**. KobriSH keeps one encrypted
+file there (**File on the server**, `.kobrish/sync.bin` in your home folder unless you change it). Leave
+**Sync code** empty and press **Start**.
+
+KobriSH then shows the **Sync code**. On each other device, add the same server, open the same menu, choose the
+server and enter the code. Keep the code private: anyone with the code and access to the file can read your data.
+
+![The sync code](guide/en-18-sync-code.png)
+
+After that, KobriSH syncs by itself a few seconds after each change, every 10 minutes while it is open, and when
+you come back to it. **Sync now** syncs at once; **Show sync code** shows the code again; **Turn off sync** stops
+syncing on this device and leaves your data and the file as they are. If two devices changed the same server,
+changes to different fields are both kept; for the same field, the device that syncs last wins. Nothing is
+doubled.
+
+### Over Wi-Fi, without a server
+
+Both devices must be on the same Wi-Fi network.
+
+1. On the first device, choose **Over Wi-Fi, without a server** (or **Add a device over Wi-Fi** if it already
+   syncs). It waits for the other device.
+2. On the other device, choose **Join a nearby device over Wi-Fi**. The first device shows up; choose it. If it
+   doesn't, type the address shown on the first device (for example `192.168.1.5:40000`) and press **Connect**.
+3. Both devices show an 8-digit number. If the numbers are the same, press **Numbers match** on both. If they
+   differ, press **They differ**: someone may be in between.
+
+![Add a device: waiting for the other device](guide/en-19-wifi-offer.png)
+
+![Add a device: the number to compare](guide/en-20-wifi-number.png)
+
+Later, **Sync with nearby devices** syncs with your paired devices whenever both have that window open on the
+same Wi-Fi. A device that syncs through a server can add devices over Wi-Fi too.
+
+To keep devices in step when they aren't on the same Wi-Fi, choose **Also through one of my servers** in the sync
+menu of a device that syncs over Wi-Fi only, then the same server and path on your other devices. They stay paired.
+
+The Wi-Fi connection uses post-quantum encryption (ML-KEM-1024 with X25519, AES-256), so recorded traffic
+stays safe even from future quantum computers.
+
+### On phones: KobriSH Pro
+
+On a computer, sync is free. On a phone, sync is part of **KobriSH Pro**: the first 30 days after your first
+sync are free. After that, sync stops until you buy Pro: you pick the amount (from US$2.99), paid
+once through the app store, and every amount unlocks the same Pro for good, and you don't have to wait or try sync first: **Settings ›
+Sync › KobriSH Pro** offers it from the start and says how many free days are left. Pro unlocks sync; everything else
+is free anyway. KobriSH reminds you once, three days before the free days end. On a new phone with the same Google account, Pro unlocks by itself. Your data stays on
+the phone either way; only sync stops.
+
+| Before the first sync | After the free days |
+|---|---|
+| <img src="guide/en-21-phone-sync.png" width="300" alt="The sync menu on a phone, with the free-trial note"> | <img src="guide/en-22-phone-pro.png" width="300" alt="KobriSH Pro: pick the amount you like"> |
+
+## 11. Keyboard shortcuts
+
+### Terminal
+
+| Keys | Action |
+|---|---|
+| Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste |
+| Ctrl+Shift+T / Ctrl+Shift+W | New tab / close tab |
+| Ctrl+PgUp / Ctrl+PgDn, Alt+1…9 | Switch tabs |
+| Ctrl+Shift+F | Find |
+| Ctrl + / Ctrl − / Ctrl 0 | Text size |
+| F11 | Full screen |
+| Shift + drag | Select text while tmux or vim uses the mouse |
+| Ctrl + click | Open a link |
+
+### File lists (click in the list first)
+
+| Keys | Action |
+|---|---|
+| ↑ / ↓, Enter | Move, open |
+| Backspace | Up one folder |
+| F2 / Delete | Rename / delete |
+| Ctrl+A / Esc | Select all / none |
+| F5 | Refresh |
+| Ctrl+L | Type a path |
+
+### Everywhere
+
+| Keys | Action |
+|---|---|
+| Ctrl+Shift+L | Lock KobriSH |
+| Esc | Close a dialog or menu, clear the selection |
+
+## 12. Your data
+
+- Everything is kept on your device, in the encrypted vault, protected by your master password. KobriSH sends
+  nothing anywhere, except the daily update check on computers, which only asks the release page for the latest
+  version number (you can turn it off), and the encrypted sync data, when you turn sync on, to your own server
+  or your other device.
+- Where the files are:
+  - **Linux:** `~/.config/kobrish`
+  - **Windows:** `%AppData%\kobrish`
+  - **macOS:** `~/Library/Application Support/kobrish`
+  - **Android:** inside the app; uninstalling removes it.
+- **Reset KobriSH?** (in Settings > About, or **Forgot password?**) deletes everything the app keeps. Downloaded
+  files stay.
+- Uninstalling on Windows asks whether to delete your saved data too; the answer is No unless you choose Yes.
+
+## 13. When something goes wrong
+
+| Message | What to try |
+|---|---|
+| Authentication failed | Check the user name, password or key. Edit the server from its card. |
+| Server address not found | Check the spelling of the host. Enter only the name or IP, no `user@` or `:port`. |
+| Connection refused / The connection timed out | Check the port, and that the server is on and SSH is running. |
+| The network or the server can't be reached | Check your internet connection or VPN. |
+| This key is protected by a passphrase | Import the key again and enter its passphrase. |
+| That port is already in use | Another program, or another KobriSH window, uses that tunnel port. Choose another one. |
+| Host key changed! | See [The first connection](#the-first-connection). |
+| This sync code doesn't open the file | Copy the code again from **Show sync code** on a device that already syncs. |
+| No device shows up over Wi-Fi | Check that both are on the same Wi-Fi, then type the address shown on the other device. Some public and office networks keep devices apart. |
+| The other device chose another option | One device must use **Add a device over Wi-Fi** (the one that already syncs) and the other **Join a nearby device over Wi-Fi**. A device that already syncs can't join another sync: turn its sync off first. |
+| The other device couldn't be verified | It isn't part of this sync. Pair it with **Add a device over Wi-Fi** first. |
+
+If the connection drops, KobriSH reconnects by itself (three tries) and comes back to the same folder, with
+new terminals in the same folders. If it gives up, press **Retry**.

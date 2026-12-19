@@ -1,0 +1,23 @@
+# Patched gioui.org v0.10.3
+
+A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, used through a `replace` in
+`go.mod`. Changes, marked `kobrish` in the code:
+
+- `app/internal/ibus/ibus.go`: text committed by IBus is always delivered. Before, every other letter typed
+  with an Arabic layout was lost on X11.
+- `app/internal/xkb/xkb_unix.go`: Ctrl/Alt/Super shortcuts work while a non-Latin layout is active
+  (X11 and Wayland).
+- `app/os_android.go`: the Tab key of a hardware keyboard is a key (it moves the focus) instead of a typed
+  tab character.
+- `app/window.go`, `io/input/router.go` (`WantsKey`, `focusMove`, with tests): Tab pressed before the previous letter was
+  drawn moves the focus too. Before, it was dropped, and the next word went into the same field.
+- `app/os_x11.go`: one wheel step scrolls 100 px, as on Wayland and Windows, instead of 20.
+- `app/os_android.go`, `app/GioView.java`: hardware keyboards on Android report Ctrl/Alt/Shift, Ctrl and Alt
+  combinations, Esc, Home, End, Page Up/Down and F1-F12. Before, Ctrl+C did nothing and Esc went back.
+- `app/os_android.go` (`onCreateView`): the app survives Android making its activity again (dark mode or font size
+  changed, for example). Before, the main thread hung and the screen stayed black.
+- `app/os_android.go` (`onConfigurationChanged`): sends a `ConfigEvent`, so the app can look at dark mode again.
+- `text/gotext.go` (`Shape`): a glyph's horizontal offset is added, not subtracted. Before, Arabic letters such as
+  ر before ع were drawn too far left, with a gap inside the word.
+
+To update Gio: copy the new version here, reapply these changes and drop the ones fixed upstream.
