@@ -17,6 +17,8 @@ A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, us
 - `app/os_android.go` (`onCreateView`): the app survives Android making its activity again (dark mode or font size
   changed, for example). Before, the main thread hung and the screen stayed black.
 - `app/os_android.go` (`onConfigurationChanged`): sends a `ConfigEvent`, so the app can look at dark mode again.
+- `app/os_android.go` (`onFocusChange`): the `ConfigEvent` is delivered at once. Before, the app learned that it was in
+  front again (after a permission dialog, for example) only with the next touch.
 - `text/gotext.go` (`Shape`): a glyph's horizontal offset is added, not subtracted. Before, Arabic letters such as
   ر before ع were drawn too far left, with a gap inside the word.
 

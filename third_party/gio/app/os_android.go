@@ -596,6 +596,9 @@ func Java_org_gioui_GioView_onFocusChange(env *C.JNIEnv, class C.jclass, view C.
 	w := cgo.Handle(view).Value().(*window)
 	w.config.Focused = focus == C.JNI_TRUE
 	w.processEvent(ConfigEvent{Config: w.config})
+	// kobrish: a ConfigEvent alone isn't delivered before the next input or
+	// frame, and there may be none after a permission dialog.
+	w.loop.FlushEvents()
 }
 
 //export Java_org_gioui_GioView_onWindowInsets
