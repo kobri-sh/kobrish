@@ -3,6 +3,7 @@ package term
 import (
 	"io"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -31,8 +32,12 @@ func TestRest(t *testing.T) {
 	before := heap()
 	time.Sleep(time.Second)
 	after := heap()
-	if saved := (int64(before) - int64(after)) / n; saved < 150<<10 {
-		t.Errorf("resting saves %d KiB a terminal, want at least 150", saved>>10)
+	want := int64(150)
+	if strconv.IntSize == 32 {
+		want = 90 // cells are smaller: their pointers and strings are
+	}
+	if saved := (int64(before) - int64(after)) / n; saved < want<<10 {
+		t.Errorf("resting saves %d KiB a terminal, want at least %d", saved>>10, want)
 	}
 	for i, tm := range ts {
 		ws[i].Write([]byte("!"))
