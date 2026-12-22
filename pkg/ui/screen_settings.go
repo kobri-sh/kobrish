@@ -37,7 +37,7 @@ type settingsScreen struct {
 	dlDir, changePw, lockNow, knownHosts, about widget.Clickable
 	resetApp, syncRow, proRow, privacy          widget.Clickable
 	updateRow, checkNow                         widget.Clickable
-	updateAuto                                  widget.Bool
+	updateAuto, bio                             widget.Bool
 }
 
 func (s *settingsScreen) Layout(gtx C, u *UI) D {
@@ -166,6 +166,14 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 	if s.changePw.Clicked(gtx) {
 		u.changePasswordDialog()
 	}
+	if s.bio.Update(gtx) {
+		if s.bio.Value {
+			u.enableBio()
+		} else {
+			u.disableBio()
+		}
+	}
+	s.bio.Value = u.bio.on || u.bio.busy
 	if s.lockNow.Clicked(gtx) {
 		u.lock()
 	}
@@ -341,6 +349,13 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 		section(i18n.T("set.security")),
 		rowW(i18n.T("set.autolock"), i18n.T("set.autolock.sub"), stepperW(&s.lockDec, &s.lockInc, lockLabel, stepVal)),
 		clickRow(&s.changePw, i18n.T("set.changepw"), i18n.T("set.changepw.sub")),
+	)
+	if u.bio.ready || u.bio.on {
+		items = append(items, rowW(i18n.T("bio.setting"), i18n.T("bio.setting.sub"), func(gtx C) D {
+			return th.Inset(0, 0, 0, 10).Layout(gtx, func(gtx C) D { return toggle(gtx, th, &s.bio) })
+		}))
+	}
+	items = append(items,
 		clickRow(&s.lockNow, i18n.T("action.lock"), i18n.T("set.lock.sub")),
 		section(i18n.T("set.about")),
 		rowW(i18n.T("app.name"), aboutVersion(), none),
@@ -449,6 +464,9 @@ func (u *UI) changePasswordDialog() {
 						u.modal = nil
 					}
 					u.toastMsg(i18n.T("set.pwchanged"))
+					if u.bio.on {
+						u.enableBio() // the fingerprint opens the old key
+					}
 				})
 			}()
 			return false

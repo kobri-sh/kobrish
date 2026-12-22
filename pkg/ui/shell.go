@@ -608,7 +608,7 @@ func (u *UI) sessionMenu() {
 		m.Items = append(m.Items, MenuItem{Icon: icServer, Label: label, Action: func() {
 			u.active = s
 			if s.State == sFailed || s.State == sClosed {
-				s.reconnect()
+				s.reopen()
 			}
 		}})
 	}
@@ -774,8 +774,7 @@ func (u *UI) topSearch(gtx C) {
 			}
 		case widget.SubmitEvent: // Enter opens the first server found
 			if hosts := h.servers(u); u.page == PageHome && f.Text() != "" && len(hosts) > 0 {
-				u.connect(hosts[0], nil)
-				u.navigateRoot(PageFiles)
+				u.browse(hosts[0], "")
 			}
 		}
 	}

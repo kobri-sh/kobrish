@@ -62,11 +62,11 @@ type Session struct {
 
 	statsPath atomic.Value // string
 	// statsSeen is when a stats view (usage ring, terminal strip) last drew
-	// this session, in UnixNano. The poller only runs while it is recent;
-	// statsWake restarts a poller that went idle.
+	// this session, in UnixNano. The poller only runs while it is recent.
+	// statsIdle is true while the connection has none; a new connection gets
+	// a new one, so the last poller of the old one can't touch it.
 	statsSeen atomic.Int64
-	statsIdle atomic.Bool
-	statsWake chan struct{}
+	statsIdle *atomic.Bool
 	cancel    context.CancelFunc
 	retries   int         // automatic reconnect attempts since the last drop
 	parked    atomic.Bool // closed in the background on purpose (park.go)
@@ -122,8 +122,15 @@ func (k *knownHosts) Pin(h, t, b, fp string) {
 	})
 }
 
-// connect opens (or focuses) a session to host. then runs once connected.
+// connect opens (or focuses) a session to host. then runs once connected. It
+// returns nil when the phone's limit is reached: the user is asked, and it
+// may still connect later.
 func (u *UI) connect(h store.Host, then func(*Session)) *Session {
+	return u.connectOr(h, then, func() { u.connect(h, then) })
+}
+
+// connectOr is connect with what to do once the user made room.
+func (u *UI) connectOr(h store.Host, then func(*Session), again func()) *Session {
 	for _, s := range u.sessions {
 		if s.Host.ID != h.ID {
 			continue
@@ -134,6 +141,9 @@ func (u *UI) connect(h store.Host, then func(*Session)) *Session {
 		}
 		if s.State == sFailed || s.State == sClosed {
 			// Try again in place rather than list the server twice.
+			if !u.roomFor(h, again) {
+				return nil
+			}
 			u.active = s
 			if then != nil {
 				s.after = append(s.after, then)
@@ -153,8 +163,11 @@ func (u *UI) connect(h store.Host, then func(*Session)) *Session {
 			return s
 		}
 	}
+	if !u.roomFor(h, again) {
+		return nil
+	}
 	u.nextSID++
-	s := &Session{u: u, ID: u.nextSID, Host: h, State: sConnecting, panes: minLocal, statsWake: make(chan struct{}, 1)}
+	s := &Session{u: u, ID: u.nextSID, Host: h, State: sConnecting, panes: minLocal}
 	if then != nil {
 		s.after = append(s.after, then)
 	}
@@ -328,7 +341,8 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 			}
 		})
 	}()
-	go s.pollStats(conn, u.data.Settings.StatsInterval)
+	s.statsIdle = new(atomic.Bool)
+	s.statsIdle.Store(true) // watchStats starts a poller when one is needed
 	u.autoStartTunnels(s)
 }
 
@@ -441,25 +455,22 @@ func (s *Session) reconnect() {
 	s.dial()
 }
 
-// watchStats records that a stats view is drawing s now. A poller that
-// went idle because nothing showed its numbers starts again at once.
+// watchStats records that a stats view is drawing s now, and starts the
+// poller if there is none.
 func (s *Session) watchStats(now time.Time) {
 	s.statsSeen.Store(now.UnixNano())
-	if s.statsIdle.Load() {
-		select {
-		case s.statsWake <- struct{}{}:
-		default:
-		}
+	if s.Conn != nil && s.statsIdle != nil && s.statsIdle.CompareAndSwap(true, false) {
+		go s.pollStats(s.Conn, s.statsIdle, s.u.data.Settings.StatsInterval)
 	}
 }
 
 // pollStats samples server usage while someone is looking at it. Each sample
 // is a remote command, so polling every session all the time would cost CPU,
-// battery and traffic on both ends for numbers nobody sees: the poller goes
-// idle when no stats view has drawn the session for 1.5 intervals (another
+// battery and traffic on both ends for numbers nobody sees: the poller ends
+// when no stats view has drawn the session for 1.5 intervals (another
 // session or screen is in front, or the app is in the background and draws
-// no frames) and watchStats wakes it.
-func (s *Session) pollStats(conn *sshx.Conn, sec int) {
+// no frames) and watchStats starts another.
+func (s *Session) pollStats(conn *sshx.Conn, idle *atomic.Bool, sec int) {
 	if sec == 3 && s.u.mobile() {
 		sec = 5 // the default is 3 s; phones refresh less often to save battery
 	}
@@ -477,17 +488,11 @@ func (s *Session) pollStats(conn *sshx.Conn, sec int) {
 		stale := func() bool { return time.Since(time.Unix(0, s.statsSeen.Load())) > interval+interval/2 }
 		if stale() {
 			// Set idle before the second look: a watchStats that ran in
-			// between either is seen here or sees idle and sends a wake.
-			s.statsIdle.Store(true)
-			if stale() {
-				select {
-				case <-conn.Done():
-					s.statsIdle.Store(false)
-					return
-				case <-s.statsWake:
-				}
+			// between either is seen here or has started a poller itself.
+			idle.Store(true)
+			if stale() || !idle.CompareAndSwap(true, false) {
+				return
 			}
-			s.statsIdle.Store(false)
 			t.Reset(interval)
 		}
 		path, _ := s.statsPath.Load().(string)

@@ -206,15 +206,26 @@ func TestProTrial(t *testing.T) {
 	if !u.syncAllowed() || u.modal != nil || u.toast.msg != i18n.T("pro.thanks") {
 		t.Fatalf("paid: modal %T, toast %q", u.modal, u.toast.msg)
 	}
-	// Refunded: the amounts are back. Without prices there's a way to retry,
-	// and the menu fills itself when they arrive.
+	// Refunded: the amounts are back. Without prices the offer waits for the
+	// store a moment, then has a way to retry, which waits again; the menu
+	// fills itself when they arrive.
 	st.Bought = false
 	u.proChanged()
 	tiers := u.plat.ProTiers
 	u.plat.ProTiers = func() []ProTier { return nil }
 	u.syncMenu()
-	if m := u.modal.(*Menu); len(m.Items) != 1 || m.Items[0].Label != i18n.T("pro.noprices") {
+	if m := u.modal.(*Menu); len(m.Items) != 1 || m.Items[0].Label != i18n.T("pro.loading") {
+		t.Fatalf("waiting for prices: %+v", m.Items)
+	}
+	u.proWait = time.Now().Add(-time.Second)
+	u.proMenu()
+	m = u.modal.(*Menu)
+	if len(m.Items) != 1 || m.Items[0].Label != i18n.T("pro.noprices") {
 		t.Fatalf("no prices: %+v", m.Items)
+	}
+	m.Items[0].Action()
+	if m := u.modal.(*Menu); m.Items[0].Label != i18n.T("pro.loading") {
+		t.Fatalf("retry doesn't wait again: %+v", m.Items)
 	}
 	u.plat.ProTiers = tiers
 	u.proChanged()

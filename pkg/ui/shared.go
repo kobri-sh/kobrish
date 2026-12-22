@@ -160,6 +160,9 @@ func (u *UI) resetApp() {
 		u.toastErr(errText(err))
 		return
 	}
+	if u.bio.on {
+		u.disableBio()
+	}
 	u.forgetVault()
 	if c := u.plat.CacheDir; c != u.plat.DataDir {
 		os.Remove(c) // empty now; its parent only without other windows

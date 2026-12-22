@@ -62,7 +62,7 @@ func (f *filesScreen) Layout(gtx C, u *UI) D {
 		u.pickHost(i18n.T("files.connectto"), func(h storeHost) { u.connect(h, nil) })
 	}
 	if f.retry.Clicked(gtx) && s != nil {
-		s.reconnect()
+		s.reopen()
 	}
 	if f.edit.Clicked(gtx) {
 		u.editSession(s)

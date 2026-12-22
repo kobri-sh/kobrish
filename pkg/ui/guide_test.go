@@ -110,6 +110,21 @@ func guideShots(t *testing.T, out, lang string) {
 	u.navigateRoot(PageHome)
 	e.shoot(name("05-home"), dw, dh)
 
+	// The Servers tab with categories.
+	names := []string{"Clients", "Work"}
+	if lang == "ar" {
+		names = []string{"العملاء", "العمل"}
+	}
+	clients, work := u.data.AddCategory(names[0]), u.data.AddCategory(names[1])
+	u.setCategory("h1", clients.ID)
+	u.setCategory("h3", clients.ID)
+	u.setCategory("h2", work.ID)
+	u.home.tab = 1
+	e.shoot(name("05b-categories"), dw, dh)
+	u.home.tab = 0
+	u.data.DeleteCategory(clients.ID)
+	u.data.DeleteCategory(work.ID)
+
 	// 4. Files.
 	u.navigateRoot(PageFiles)
 	sess := u.active

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 
 	"golang.org/x/crypto/argon2"
@@ -69,7 +70,12 @@ func (p kdfParams) header() []byte {
 }
 
 func (p kdfParams) derive(password string) []byte {
-	return argon2.IDKey([]byte(password), p.Salt[:], p.Time, p.Memory, p.Threads, keyLen)
+	key := argon2.IDKey([]byte(password), p.Salt[:], p.Time, p.Memory, p.Threads, keyLen)
+	// Argon2id works in p.Memory KiB (64 MiB), which is garbage once the key
+	// is out. Go would keep those pages for later; give them back now, or the
+	// app stays 65 MB larger than it needs to be.
+	debug.FreeOSMemory()
+	return key
 }
 
 func newParams() (kdfParams, error) {
@@ -135,6 +141,10 @@ func Create(dir, password string) (*Vault, error) {
 
 // Open decrypts the vault in dir.
 func Open(dir, password string) (*Vault, error) {
+	return open(dir, func(p kdfParams) ([]byte, error) { return p.derive(password), nil })
+}
+
+func open(dir string, getKey func(kdfParams) ([]byte, error)) (*Vault, error) {
 	path := filepath.Join(dir, vaultFile)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -147,7 +157,10 @@ func Open(dir, password string) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := p.derive(password)
+	key, err := getKey(p)
+	if err != nil {
+		return nil, err
+	}
 	d, err := decrypt(raw, key)
 	if err != nil {
 		return nil, err
@@ -168,7 +181,7 @@ func Remove(dir string) error {
 		return err
 	}
 	left, _ := filepath.Glob(filepath.Join(dir, ".tmp-*")) // of a crash while saving
-	for _, p := range append([]string{filepath.Join(dir, vaultFile), filepath.Join(dir, prefsFile)}, left...) {
+	for _, p := range append([]string{filepath.Join(dir, vaultFile), filepath.Join(dir, prefsFile), filepath.Join(dir, quickFile)}, left...) {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			unlock()
 			return err

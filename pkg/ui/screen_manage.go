@@ -223,10 +223,11 @@ func (u *UI) installKey(k store.Key) {
 func (u *UI) generateKeyDialog(done func(store.Key)) {
 	name := newField(i18n.T("keys.name"), true)
 	name.Editor.SetText("kobrish-" + time.Now().Format("20060102"))
-	kinds := []string{sshx.KeyEd25519, sshx.KeyECDSA, sshx.KeyRSA}
-	labels := []string{i18n.T("keys.ed25519"), "ECDSA P-256", "RSA 4096"}
+	kinds := []string{sshx.KeyEd25519, sshx.KeyMLDSA, sshx.KeyECDSA, sshx.KeyRSA}
+	labels := []string{i18n.T("keys.ed25519"), i18n.T("keys.pq"), "ECDSA P-256", "RSA 4096"}
+	needs := []string{"", "OpenSSH 10.6+", "", ""} // what the server has to run
 	sel := 0
-	var clicks [3]widget.Clickable
+	var clicks [4]widget.Clickable
 	busy := false
 	d := &Dialog{Title: i18n.T("keys.generate"), Icon: icKey, Fields: []*Field{name}}
 	d.Body = func(gtx C) D {
@@ -240,7 +241,7 @@ func (u *UI) generateKeyDialog(done func(store.Key)) {
 		for i := range labels {
 			i := i
 			children = append(children, rigid(func(gtx C) D {
-				return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D { return optionRow(gtx, th, &clicks[i], labels[i], "", sel == i) })
+				return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D { return optionRow(gtx, th, &clicks[i], labels[i], needs[i], sel == i) })
 			}))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -715,6 +716,7 @@ type favoritesScreen struct {
 	hosts map[string]*hostRowW
 	marks map[string]*widget.Clickable
 	more  map[string]*widget.Clickable
+	cats  catState
 }
 
 func (f *favoritesScreen) Layout(gtx C, u *UI) D {
@@ -737,15 +739,14 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 	}
 	if len(favHosts) > 0 {
 		items = append(items, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("fav.servers"), "", nil) })
-		for _, h := range favHosts {
-			h := h
+		items = append(items, f.cats.groupItems(u, u.groupHosts(favHosts, false), false, false, func(gtx C, h store.Host) D {
 			r, ok := f.hosts[h.ID]
 			if !ok {
 				r = &hostRowW{}
 				f.hosts[h.ID] = r
 			}
-			items = append(items, func(gtx C) D { return u.hostCard(gtx, r, h) })
-		}
+			return u.hostCard(gtx, r, h)
+		})...)
 	}
 	if len(u.data.Bookmarks) > 0 {
 		items = append(items, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("fav.folders"), "", nil) })
@@ -763,12 +764,7 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 			}
 			host, _ := u.data.Host(bm.HostID)
 			if click.Clicked(gtx) {
-				u.connect(host, func(s *Session) {
-					if s.Remote != nil {
-						s.Remote.open(bm.Path)
-					}
-				})
-				u.navigateRoot(PageFiles)
+				u.browse(host, bm.Path)
 			}
 			if more.Clicked(gtx) {
 				u.openModal(&Menu{Title: bm.Name, Subtitle: bm.Path, Items: []MenuItem{

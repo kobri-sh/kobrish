@@ -351,13 +351,40 @@ func (u *UI) proMenu() {
 	if len(m.Items) == 0 {
 		if u.plat.BuyPro == nil {
 			m.Items = append(m.Items, MenuItem{Icon: icInfo, Label: i18n.T("pro.notyet")})
+		} else if u.proWaiting() {
+			// The store is only asked once the offer is opened: give it a
+			// moment before saying it didn't answer. proChanged fills the menu
+			// when the prices arrive.
+			m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("pro.loading"), Action: u.proMenu})
 		} else {
-			// proChanged fills the menu when the prices arrive.
-			m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("pro.noprices"), Action: u.proMenu})
+			m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("pro.noprices"), Action: func() {
+				u.proWait = time.Time{}
+				u.proMenu()
+			}})
 		}
 	}
 	u.proSheet = m
 	u.openModal(m)
+}
+
+// proPriceWait is how long the Pro offer waits for the store's prices before
+// it says they couldn't be had.
+const proPriceWait = 5 * time.Second
+
+// proWaiting reports whether the Pro offer still waits for the prices. The
+// first call starts the wait, and refills the offer when it is over.
+func (u *UI) proWaiting() bool {
+	if u.proWait.IsZero() {
+		u.proWait = time.Now().Add(proPriceWait)
+		time.AfterFunc(proPriceWait, func() {
+			u.post(func() {
+				if u.proSheet != nil && u.modal == Modal(u.proSheet) {
+					u.proMenu()
+				}
+			})
+		})
+	}
+	return time.Now().Before(u.proWait)
 }
 
 // proBuyEnded says how a purchase ended; that Pro is unlocked is proChanged's

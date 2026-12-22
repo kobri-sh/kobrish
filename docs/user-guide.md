@@ -44,6 +44,12 @@ and settings. The master password opens it.
 
 Each later start shows the **Locked** screen. Enter the password and press **Unlock**.
 
+On a phone with a fingerprint sensor (Android 9 or newer) KobriSH asks once, after you make the password, whether to
+unlock with your fingerprint. You can then use either one, and change your mind in **Settings › Security › Unlock with
+fingerprint**. The app never sees your fingerprint: the phone checks it and
+only then lets the app open the vault. If the fingerprints on the phone change, it asks for the master password
+again, so don't forget it.
+
 ![The Locked screen](guide/en-02-unlock.png)
 
 ## 2. Add a server
@@ -91,6 +97,18 @@ Each server card has a menu with:
 - **Browse files** and **Open terminal**
 - **Edit**, **Duplicate** (a copy to change, handy for similar servers) and **Delete**
 - **Add to favorites**
+- **Move to category**: puts the server in a group, moves it to another, or back to **General**
+
+### Categories
+
+On the **Servers** tab, **New category** makes a group with any name you like: clients, work, home. Put a server in
+one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to fold it; its menu renames it, moves it up or down or
+deletes it. Deleting a category never deletes its servers. **Favorites** shows the same groups, and sync carries them
+to your other devices. On phones, categories are part of [KobriSH Pro](#on-phones-kobrish-pro).
+
+![The Servers tab with two categories](guide/en-05b-categories.png)
+
+### The state of a server
 
 Once connected, the server's files page shows its state: disk, memory, CPU, how long it has been running, and
 the latency (the time a message takes to get there and back). Its terminal page shows CPU and memory in a strip.
@@ -221,6 +239,7 @@ settings and master password, and a change in one shows in the other.
 A key lets you sign in without typing a password. Open **Key Manager** (on phones the **Keys** tile).
 
 - **Generate key**: pick a name and a type. **Ed25519 (recommended)** suits almost every server.
+  **Post-quantum** keys stay safe from future quantum computers too, but the server needs OpenSSH 10.6 or newer.
 - **Import key**: paste a private key, **Load from file**, or on a computer pick one of the **Keys found in
   ~/.ssh**. Enter the passphrase if the key has one. A key you already saved isn't added twice.
 
@@ -273,7 +292,7 @@ Fill in **Via server**, the **Listen port** (and **Listen address** if needed), 
 | **Files** | **Show hidden files**, **Confirm before deleting**, **Parallel transfers** (how many files are copied at once), **Folder item counts** (Always, Wi-Fi only or Off), **Download folder** (computers). |
 | **Connection** | **Keep-alive interval** (how often KobriSH checks the connection and measures latency); **Close in background** (phones: closes connections after a while in the background and reconnects when you return, with terminals back in their folders); **Known hosts** (the servers you trusted; tap one to **Forget** its key). |
 | **Sync** | **Sync between devices**: see [Sync between devices](#10-sync-between-devices). |
-| **Security** | **Auto-lock** (lock after a time without use, or Never), **Change master password**, **Lock** (lock now; Ctrl+Shift+L on a computer). |
+| **Security** | **Auto-lock** (lock after a time without use, or Never), **Change master password**, **Unlock with fingerprint** (phones), **Lock** (lock now; Ctrl+Shift+L on a computer). |
 | **About** | Version, **Check for updates** (computers, once a day), **Check now**, **Privacy policy**, and **Reset KobriSH?**. |
 
 When a new version is out, a computer shows a message and a row in **About** with a link to the download page.
@@ -337,12 +356,22 @@ stays safe even from future quantum computers.
 
 ### On phones: KobriSH Pro
 
-On a computer, sync is free. On a phone, sync is part of **KobriSH Pro**: the first 30 days after your first
-sync are free. After that, sync stops until you buy Pro: you pick the amount (from US$2.99), paid
-once through the app store, and every amount unlocks the same Pro for good, and you don't have to wait or try sync first: **Settings ›
-Sync › KobriSH Pro** offers it from the start and says how many free days are left. Pro unlocks sync; everything else
-is free anyway. KobriSH reminds you once, three days before the free days end. On a new phone with the same Google account, Pro unlocks by itself. Your data stays on
-the phone either way; only sync stops.
+On a computer everything is free. On a phone, **KobriSH Pro** unlocks three things; the rest is free:
+
+| | Without Pro | With Pro |
+|---|---|---|
+| Sync between devices | Free for 30 days from your first sync | Yes |
+| [Categories](#categories) | One plain list | Yes |
+| Servers connected at the same time | 5 | Any number |
+
+You pick the amount (from US$2.99), paid once through the app store, and every amount unlocks the same Pro for good.
+**Settings › Sync › KobriSH Pro** offers it from the start and says how many free days of sync are left. KobriSH
+reminds you once, three days before they end. On a new phone with the same Google account, open that page once and Pro
+unlocks by itself.
+
+Without Pro nothing is lost: your data stays on the phone, and categories that came from your computer are kept until
+you unlock them. Several terminals on one server count as one connection, and KobriSH never closes a connection to
+make room: it asks which one to disconnect.
 
 | Before the first sync | After the free days |
 |---|---|

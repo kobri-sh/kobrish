@@ -74,7 +74,7 @@ func (ts *terminalScreen) Layout(gtx C, u *UI) D {
 		})
 	}
 	if ts.retry.Clicked(gtx) && s != nil {
-		s.reconnect()
+		s.reopen()
 	}
 	if ts.edit.Clicked(gtx) {
 		u.editSession(s)
@@ -212,7 +212,7 @@ func (ts *terminalScreen) handleActions(gtx C, u *UI, s *Session, t *term.Termin
 	}
 	if ts.addTab.Clicked(gtx) || ts.dockAdd.Clicked(gtx) {
 		if !s.connected() {
-			s.reconnect()
+			s.reopen()
 			return
 		}
 		s.openTerminal(u.newTabDir(s, t), false)
@@ -681,7 +681,7 @@ func (u *UI) layoutTermDock(gtx C) D {
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if ts.retry.Clicked(gtx) && s != nil {
-		s.reconnect()
+		s.reopen()
 	}
 	if ts.edit.Clicked(gtx) {
 		u.editSession(s)

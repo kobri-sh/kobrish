@@ -24,6 +24,8 @@ type hostEditScreen struct {
 	keyID                                  string
 	keyClicks                              widgetClicks
 	fav                                    widget.Bool
+	category                               string
+	catBtn                                 widget.Clickable
 	save, saveConnect, del, genKey, imKey  widget.Clickable
 	list                                   widget.List
 }
@@ -58,6 +60,7 @@ func (u *UI) editHost(h store.Host) {
 	e.pass.Secret = true
 	e.startDir = mk(i18n.T("host.startdir"), h.StartDir, "/var/www")
 	e.fav.Value = h.Favorite
+	e.category = h.Category
 	e.focusFirst = h.ID == "" && !u.mobile() // phones would cover half the form with the keyboard
 	u.navigate(PageHostEdit)
 }
@@ -111,6 +114,7 @@ func (e *hostEditScreen) collect(u *UI) (store.Host, bool) {
 	}
 	h.StartDir = e.startDir.Text()
 	h.Favorite = e.fav.Value
+	h.Category = e.category
 	return h, ok
 }
 
@@ -166,6 +170,9 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	if e.imKey.Clicked(gtx) {
 		u.importKeyDialog(func(k store.Key) { e.keyID, e.auth = k.ID, store.AuthKey })
 	}
+	if e.catBtn.Clicked(gtx) {
+		u.pickCategory(e.name.Text(), e.category, func(id string) { e.category = id })
+	}
 	saveClicked, connectClicked := e.save.Clicked(gtx), e.saveConnect.Clicked(gtx)
 	if saveClicked || connectClicked {
 		if h, ok := e.collect(u); ok {
@@ -178,8 +185,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 				}
 			}
 			if connectClicked {
-				u.connect(h, nil)
-				u.navigateRoot(PageFiles)
+				u.browse(h, "")
 			} else {
 				u.toastMsg(i18n.F("host.saved", h.Title()))
 			}
@@ -266,8 +272,29 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 			return e.pass.Layout(gtx, th)
 		})
 	}
+	items = append(items, func(gtx C) D { return e.startDir.Layout(gtx, th) })
+	if u.proFeatures() {
+		items = append(items, func(gtx C) D {
+			return pressable(gtx, th, &e.catBtn, 10, func(gtx C) D {
+				return th.Inset(8, 0, 8, 2).Layout(gtx, func(gtx C) D {
+					return th.Row(gtx, layout.Middle,
+						flexed(1, func(gtx C) D {
+							return Fill(gtx, func(gtx C) D { return th.Text(gtx, 15, i18n.T("cat.title"), th.P.Text, false) })
+						}),
+						spacerW(12),
+						rigid(func(gtx C) D {
+							gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(200))
+							return th.Text(gtx, 14, u.categoryLabel(e.category), th.P.TextSec, false)
+						}),
+						rigid(func(gtx C) D {
+							return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
+						}),
+					)
+				})
+			})
+		})
+	}
 	items = append(items,
-		func(gtx C) D { return e.startDir.Layout(gtx, th) },
 		func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
 				spacerW(2),

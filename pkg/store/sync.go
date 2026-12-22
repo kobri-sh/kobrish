@@ -353,6 +353,7 @@ func (d *Data) applyShared(m *Data) {
 	m = copyData(m)
 	keep := d.Settings
 	d.Hosts, d.Keys, d.Tunnels, d.Bookmarks, d.KnownHosts = m.Hosts, m.Keys, m.Tunnels, m.Bookmarks, m.KnownHosts
+	d.Categories = m.Categories
 	s := m.Settings
 	s.DownloadDir, s.TermDock, s.FolderCounts = keep.DownloadDir, keep.TermDock, keep.FolderCounts
 	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin

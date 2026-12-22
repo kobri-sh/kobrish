@@ -167,6 +167,7 @@ type homeScreen struct {
 	search    *Field
 	searching bool
 	hosts     map[string]*hostRowW
+	cats      catState
 	xfers     widgetClicks
 }
 
@@ -357,9 +358,19 @@ func (h *homeScreen) items(u *UI) []layout.Widget {
 	return out
 }
 
-// servers are the saved servers that match the search: favorites first, then
-// alphabetical.
+// servers are the saved servers that match the search, in the order they are
+// shown: by category, favorites first, then alphabetical.
 func (h *homeScreen) servers(u *UI) []store.Host {
+	groups, _ := h.groups(u)
+	var out []store.Host
+	for _, g := range groups {
+		out = append(out, g.hosts...)
+	}
+	return out
+}
+
+// groups are the servers by category; searching says a search narrows them.
+func (h *homeScreen) groups(u *UI) (groups []catGroup, searching bool) {
 	q := ""
 	if u.class == expanded {
 		if f := u.shell.search; f != nil {
@@ -374,8 +385,7 @@ func (h *homeScreen) servers(u *UI) []store.Host {
 			out = append(out, host)
 		}
 	}
-	sortHosts(out)
-	return out
+	return u.groupHosts(out, q == ""), q != ""
 }
 
 func (h *homeScreen) serverItems(u *UI) []layout.Widget {
@@ -387,18 +397,18 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 			return emptyState(gtx, th, icServer, i18n.T("hosts.empty"), i18n.T("hosts.emptyhint"), &h.addBtn, i18n.T("hosts.add"))
 		})
 	}
-	found := h.servers(u)
-	if len(found) == 0 {
+	groups, searching := h.groups(u)
+	if searching && (len(groups) == 0 || len(groups[0].hosts) == 0) {
 		return append(out, func(gtx C) D {
 			gtx.Constraints.Min.Y = gtx.Dp(360)
 			return emptyState(gtx, th, icSearch, i18n.T("hosts.nomatch"), "", nil, "")
 		})
 	}
-	for _, host := range found {
-		host := host
-		out = append(out, func(gtx C) D {
-			return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return u.hostCard(gtx, h.hostRow(host.ID), host) })
-		})
+	out = append(out, h.cats.groupItems(u, groups, true, !searching, func(gtx C, host store.Host) D {
+		return u.hostCard(gtx, h.hostRow(host.ID), host)
+	})...)
+	if !searching {
+		out = append(out, func(gtx C) D { return h.cats.footer(gtx, u) })
 	}
 	return append(out, func(gtx C) D { return layout.Spacer{Height: 96}.Layout(gtx) })
 }
@@ -407,8 +417,7 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 	th := u.th
 	if r.click.Clicked(gtx) {
-		u.connect(host, nil)
-		u.navigateRoot(PageFiles)
+		u.browse(host, "")
 	}
 	if r.term.Clicked(gtx) {
 		u.connect(host, func(s *Session) { s.showShell("") })
@@ -463,7 +472,7 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 func (u *UI) hostMenu(host store.Host) {
 	star, fav := favItem(host.Favorite)
 	m := &Menu{Title: host.Title(), Subtitle: host.Label(), Items: []MenuItem{
-		{Icon: icFolderOpen, Label: i18n.T("hosts.browse"), Action: func() { u.connect(host, nil); u.navigateRoot(PageFiles) }},
+		{Icon: icFolderOpen, Label: i18n.T("hosts.browse"), Action: func() { u.browse(host, "") }},
 		{Icon: icTerminal, Label: i18n.T("hosts.terminal"), Action: func() { u.connect(host, func(s *Session) { s.showShell("") }) }},
 		{Icon: icEdit, Label: i18n.T("action.edit"), Action: func() { u.editHost(host) }},
 		{Icon: icCopy, Label: i18n.T("hosts.duplicate"), Action: func() {
@@ -473,13 +482,20 @@ func (u *UI) hostMenu(host store.Host) {
 			u.save()
 		}},
 		{Icon: star, Label: fav, Action: func() { u.setFavorite(host.ID, !host.Favorite) }},
-		{Icon: icDelete, Label: i18n.T("action.delete"), Danger: true, Action: func() {
+	}}
+	if u.proFeatures() {
+		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
+			u.pickCategory(host.Title(), host.Category, func(id string) { u.setCategory(host.ID, id) })
+		}})
+	}
+	m.Items = append(m.Items,
+		MenuItem{Icon: icDelete, Label: i18n.T("action.delete"), Danger: true, Action: func() {
 			u.confirm(i18n.T("hosts.deletetitle"), i18n.F("hosts.deletemsg", host.Title()), i18n.T("action.delete"), true, func() {
 				u.data.DeleteHost(host.ID)
 				u.save()
 			})
 		}},
-	}}
+	)
 	u.openModal(m)
 }
 
@@ -512,7 +528,7 @@ func (u *UI) sessionCard(gtx C, s *Session) D {
 	if s.open.Clicked(gtx) {
 		u.active = s
 		if s.State == sFailed || s.State == sClosed {
-			s.reconnect()
+			s.reopen()
 		}
 		u.navigateRoot(PageFiles)
 	}

@@ -25,6 +25,11 @@ type lockScreen struct {
 	create   bool
 	focused  bool
 	list     widget.List
+
+	bioBtn widget.Clickable
+	// autoBio asks for the fingerprint without a click: when the app starts
+	// and when it locked itself, but not after the user locked it.
+	autoBio bool
 }
 
 func (l *lockScreen) init(u *UI) {
@@ -86,6 +91,10 @@ func (l *lockScreen) Layout(gtx C, u *UI) D {
 	}
 	if (l.submit.Clicked(gtx) || submitted) && !l.busy {
 		l.doSubmit(u)
+	}
+	if l.bioOffered(u) && (l.bioBtn.Clicked(gtx) || l.autoBio) {
+		l.autoBio = false
+		l.askBio(u)
 	}
 	if !l.focused {
 		gtx.Execute(key.FocusCmd{Tag: &l.pw.Editor})
@@ -184,6 +193,16 @@ func (l *lockScreen) form(gtx C, u *UI) D {
 			}
 			return button(gtx, th, &l.submit, btnFilled, icLock, label)
 		}),
+		rigid(func(gtx C) D {
+			if l.busy || !l.bioOffered(u) {
+				return D{}
+			}
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return button(gtx, th, &l.bioBtn, btnTonal, icFingerpr, i18n.T("bio.use"))
+			})
+		}),
 		spacerH(14),
 		rigid(func(gtx C) D {
 			if l.create {
@@ -209,23 +228,30 @@ func (l *lockScreen) doSubmit(u *UI) {
 	} else if pw == "" {
 		return
 	}
+	dir, create := u.plat.DataDir, l.create
+	l.open(u, func(v *store.Vault) (*store.Vault, func() error, error) {
+		if v != nil {
+			finish, err := v.Unlock(pw)
+			return v, finish, err
+		}
+		if create {
+			v, err := store.Create(dir, pw)
+			return v, nil, err
+		}
+		v, err := store.Open(dir, pw)
+		return v, nil, err
+	}, nil)
+}
+
+// open runs get in the background and shows the vault it returns. get is
+// given the vault that is open behind the lock screen, if any; finish, when
+// it returns one, runs on the frame goroutine. explain may have its own words
+// for an error.
+func (l *lockScreen) open(u *UI, get func(existing *store.Vault) (v *store.Vault, finish func() error, err error), explain func(error) string) {
 	l.busy = true
-	dir := u.plat.DataDir
-	create := l.create
 	existing := u.vault
 	go func() {
-		var v *store.Vault
-		var finish func() error
-		var err error
-		switch {
-		case existing != nil:
-			finish, err = existing.Unlock(pw)
-			v = existing
-		case create:
-			v, err = store.Create(dir, pw)
-		default:
-			v, err = store.Open(dir, pw)
-		}
+		v, finish, err := get(existing)
 		u.post(func() {
 			l.busy = false
 			if existing != u.vault {
@@ -238,14 +264,20 @@ func (l *lockScreen) doSubmit(u *UI) {
 				return
 			}
 			if err != nil {
-				switch err {
-				case store.ErrWrongPassword:
+				own := ""
+				if explain != nil {
+					own = explain(err)
+				}
+				switch {
+				case own != "":
+					l.err = own
+				case err == store.ErrWrongPassword:
 					l.err = i18n.T("lock.wrong")
-				case store.ErrNewerVault:
+				case err == store.ErrNewerVault:
 					l.err = i18n.T("lock.newer")
-				case store.ErrBusy:
+				case err == store.ErrBusy:
 					l.err = i18n.T("err.busy")
-				case store.ErrExists:
+				case err == store.ErrExists:
 					l.create = false
 					l.err = i18n.T("lock.exists")
 					l.pw2.Editor.SetText("")

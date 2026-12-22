@@ -84,6 +84,9 @@ type Platform struct {
 	// storage: apps can't open the folders above it.
 	LocalHome  func() string
 	AskStorage func()
+	// Bio unlocks with the fingerprint (biometric.go); nil where the app
+	// can't.
+	Bio *Biometrics
 	// ProState says where the Pro features (sync between devices) stand;
 	// nil means they are free, as on desktop (vaultsync.go).
 	ProState func() ProState
@@ -236,6 +239,8 @@ type UI struct {
 	shell     shellState
 	vsync     syncState // sync between devices (vaultsync.go)
 	proSheet  *Menu     // the Pro menu last opened, to refill it (proChanged)
+	bio       bioState  // unlocking with the fingerprint
+	proWait   time.Time // until then the Pro menu waits for prices (proWaiting)
 	hadPro    bool      // Pro as of the last proChanged
 	lan       *lanState // the open Wi-Fi sync dialog (lansync.go)
 }
@@ -268,6 +273,11 @@ func New(plat Platform, collection []font.FontFace) *UI {
 	u.queue.OnFinish = func(v sftpx.JobView) { u.post(func() { u.recordTransfer(v) }) }
 	u.locked = true
 	u.lockScr.init(u)
+	if plat.Bio != nil {
+		u.bio.on = store.LoadSealed(plat.DataDir) != nil
+		u.lockScr.autoBio = u.bio.on
+		u.checkBio()
+	}
 	u.lastActivity = time.Now()
 	if plat.CacheDir == "" {
 		u.plat.CacheDir = plat.DataDir
@@ -293,6 +303,7 @@ func (u *UI) dark() bool {
 
 // CheckSystem follows the system's theme and language.
 func (u *UI) CheckSystem() {
+	u.checkBio()
 	go func() {
 		dark, lang := false, ""
 		if u.plat.SystemDark != nil {
@@ -413,6 +424,7 @@ func (u *UI) unlocked(v *store.Vault) {
 		u.page = PageHome
 	}
 	u.showUpdateToast()
+	u.offerBio()
 	u.remindPro()
 }
 
@@ -671,6 +683,7 @@ func (u *UI) trackActivity(gtx C) {
 	deadline := u.lastActivity.Add(time.Duration(u.data.Settings.AutoLockMin) * time.Minute)
 	if u.now.After(deadline) {
 		u.lock()
+		u.lockScr.autoBio = true
 		return
 	}
 	gtx.Execute(op.InvalidateCmd{At: deadline})

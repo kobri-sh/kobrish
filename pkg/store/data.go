@@ -37,6 +37,7 @@ type Host struct {
 	KeyID    string    `json:"key_id,omitempty"`
 	StartDir string    `json:"start_dir,omitempty"`
 	Favorite bool      `json:"favorite,omitempty"`
+	Category string    `json:"category,omitempty"` // Category.ID; "" = none
 	LastUsed time.Time `json:"last_used,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
@@ -162,6 +163,7 @@ type Data struct {
 	Bookmarks  []Bookmark       `json:"bookmarks"`
 	Transfers  []TransferRecord `json:"transfers"`
 	KnownHosts []KnownHost      `json:"known_hosts"`
+	Categories []Category       `json:"categories,omitempty"`
 	Settings   Settings         `json:"settings"`
 	// Sync between devices (sync.go): nil when it isn't set up.
 	Sync *SyncConfig `json:"sync,omitempty"`
@@ -428,6 +430,8 @@ type Prefs struct {
 	UpdateSeenBuild int `json:"update_seen_build,omitempty"`
 	// ProReminded: the notice that the free trial of sync ends soon was shown.
 	ProReminded bool `json:"pro_reminded,omitempty"`
+	// BioOffered: the app asked whether to unlock with the fingerprint.
+	BioOffered bool `json:"bio_offered,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }

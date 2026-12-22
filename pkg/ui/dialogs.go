@@ -419,7 +419,7 @@ func (m *Menu) Layout(gtx C, u *UI) D {
 												// (the sync trial), and one line cut that short.
 												gtx.Constraints.Min.Y = 0
 												l := th.Label(13, i18n.Keep(m.Subtitle), th.P.TextSec, false)
-												l.MaxLines = 4
+												l.MaxLines = 9 // the Pro offer has to say all its terms
 												return l.Layout(gtx)
 											}),
 										)

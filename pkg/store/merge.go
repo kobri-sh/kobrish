@@ -112,6 +112,7 @@ func mergeData(base, mine, theirs *Data) *Data {
 		Bookmarks:  mergeList(base.Bookmarks, mine.Bookmarks, theirs.Bookmarks, bookmarkID, mergeValue[Bookmark]),
 		Transfers:  mergeTransfers(base.Transfers, mine.Transfers, theirs.Transfers),
 		KnownHosts: mergeList(base.KnownHosts, mine.KnownHosts, theirs.KnownHosts, knownHostID, mergeValue[KnownHost]),
+		Categories: mergeList(base.Categories, mine.Categories, theirs.Categories, categoryID, mergeValue[Category]),
 		Settings:   mergeValue(base.Settings, mine.Settings, theirs.Settings),
 		Sync:       mergeValue(base.Sync, mine.Sync, theirs.Sync),
 		extra:      mergeExtra(base.extra, mine.extra, theirs.extra),
@@ -158,6 +159,7 @@ func mergeData(base, mine, theirs *Data) *Data {
 			d.Hosts[i].dropKey()
 		}
 	}
+	d.tidyCategories()
 	d.normalize()
 	return d
 }

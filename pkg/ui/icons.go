@@ -72,6 +72,8 @@ var (
 	icLink           = mustIcon(icons.ContentLink)
 	icBack           = mustIcon(icons.NavigationArrowBack)
 	icUp             = mustIcon(icons.NavigationArrowUpward)
+	icDown           = mustIcon(icons.NavigationArrowDownward)
+	icLabel          = mustIcon(icons.ActionLabel)
 	icKeyboard       = mustIcon(icons.HardwareKeyboard)
 	icKbHide         = mustIcon(icons.HardwareKeyboardHide)
 	icEdit           = mustIcon(icons.EditorModeEdit)

@@ -91,6 +91,7 @@ type (
 	bookmarkJSON  Bookmark
 	transferJSON  TransferRecord
 	knownHostJSON KnownHost
+	categoryJSON  Category
 	prefsJSON     Prefs
 	syncJSON      SyncConfig
 )
