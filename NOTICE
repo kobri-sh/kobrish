@@ -12,6 +12,8 @@ Modified copies are kept in this repository:
   Apache License 2.0. Changed by the KobriSH Authors; see third_party/cvt/KOBRISH.md.
 - third_party/gio: gioui.org, MIT or Unlicense. Changed by the KobriSH Authors;
   see third_party/gio/KOBRISH.md.
+- third_party/xcrypto: golang.org/x/crypto, Copyright 2009 The Go Authors, BSD
+  3-Clause. Changed by the KobriSH Authors; see third_party/xcrypto/KOBRISH.md.
 - internal/explorer: gioui.org/x/explorer, MIT or Unlicense. See
   internal/explorer/VENDORED.md.
 

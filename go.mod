@@ -1,6 +1,6 @@
 module github.com/kobri-sh/kobrish
 
-go 1.27.4
+go 1.27.5
 
 require (
 	charm.land/cvt v1.0.0
@@ -40,4 +40,5 @@ require (
 replace (
 	charm.land/cvt => ./third_party/cvt
 	gioui.org => ./third_party/gio
+	golang.org/x/crypto => ./third_party/xcrypto
 )

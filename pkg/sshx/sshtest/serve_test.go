@@ -46,6 +46,9 @@ func TestServe(t *testing.T) {
 	os.WriteFile(filepath.Join(site, ".env"), []byte("SECRET=1\n"), 0o600)
 	s := Start(t, root)
 	s.RealShell = os.Getenv("SSHTEST_REALSHELL") == "1" // bash instead of the echo shell
+	if k := os.Getenv("SSHTEST_KEX"); k != "" {         // a server with only this key exchange
+		s.SetKeyExchanges(k)
+	}
 	t.Logf("READY port=%d user=%s password=%s dir=%s", s.Port, s.User, s.Password, filepath.Join(root, "var/www/site"))
 	// Log the counters every 5s, to see what a client costs the server
 	// (stats polls show up as execs, keepalives as global requests).

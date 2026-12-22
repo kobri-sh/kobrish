@@ -12,6 +12,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -148,6 +150,9 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		Auth:            authMethods,
 		HostKeyCallback: hostKeyCallback(cfg, hostPort),
 		Timeout:         cfg.Timeout,
+		// Our copy of the library puts post-quantum key exchanges and host
+		// keys first by itself.
+		Config: ssh.Config{Ciphers: ciphers},
 	}
 	if cfg.KnownHosts != nil {
 		if t, _, ok := cfg.KnownHosts.Lookup(hostPort); ok {
@@ -184,6 +189,22 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	go c.beat()
 	return c, nil
 }
+
+// ciphers are the ones the library uses by default, 256-bit keys first: half
+// of a key's strength is what a quantum computer leaves (Grover). The 128-bit
+// ones stay for servers with nothing else.
+var ciphers = func() []string {
+	first := []string{ssh.CipherAES256GCM, ssh.CipherChaCha20Poly1305, ssh.CipherAES256CTR}
+	if runtime.GOARCH == "arm" { // no AES instructions in Go's code there
+		first[0], first[1] = first[1], first[0]
+	}
+	for _, c := range ssh.SupportedAlgorithms().Ciphers {
+		if !slices.Contains(first, c) {
+			first = append(first, c)
+		}
+	}
+	return first
+}()
 
 func algorithmsFor(keyType string) []string {
 	switch keyType {

@@ -19,6 +19,9 @@ const (
 	KeyEd25519 = "ed25519"
 	KeyRSA     = "rsa"
 	KeyECDSA   = "ecdsa"
+	// KeyMLDSA is post-quantum: ML-DSA-44 together with Ed25519, so it holds
+	// as long as either does. Servers take it from OpenSSH 10.6 on.
+	KeyMLDSA = "mldsa44-ed25519"
 )
 
 // ErrPassphraseNeeded means the imported key is encrypted.
@@ -42,6 +45,8 @@ func GenerateKey(kind, comment string) (privPEM string, info KeyInfo, err error)
 		priv, err = rsa.GenerateKey(rand.Reader, 4096)
 	case KeyECDSA:
 		priv, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case KeyMLDSA:
+		priv, err = ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
 	default:
 		return "", info, fmt.Errorf("unknown key type %q", kind)
 	}

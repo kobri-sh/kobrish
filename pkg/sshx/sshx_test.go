@@ -97,7 +97,7 @@ func TestWrongPassword(t *testing.T) {
 }
 
 func TestKeyAuthAndGenerate(t *testing.T) {
-	for _, kind := range []string{sshx.KeyEd25519, sshx.KeyECDSA} {
+	for _, kind := range []string{sshx.KeyEd25519, sshx.KeyECDSA, sshx.KeyMLDSA} {
 		pemStr, info, err := sshx.GenerateKey(kind, "me@test")
 		if err != nil {
 			t.Fatal(err)
