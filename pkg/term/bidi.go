@@ -93,14 +93,13 @@ func visualOrder(cells []*uv.Cell, spans []span) []int {
 	return vis
 }
 
-// rowCells reads a line of the grid. The result is reused by the next call.
+// rowCells reads a line of the grid. The result, cells included, is reused by
+// the next call.
 func (t *Terminal) rowCells(y int) []*uv.Cell {
 	if cap(t.rowBuf) < t.cols {
-		t.rowBuf = make([]*uv.Cell, t.cols)
+		t.rowBuf, t.rowData = make([]*uv.Cell, t.cols), make([]uv.Cell, t.cols)
 	}
 	cells := t.rowBuf[:t.cols]
-	for x := range cells {
-		cells[x] = t.cellAt(x, y)
-	}
+	t.emu.ReadRow(y, t.rowData, cells)
 	return cells
 }

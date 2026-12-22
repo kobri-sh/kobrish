@@ -8,6 +8,8 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/io/event"
@@ -48,6 +50,9 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 		return err
 	}
 	u := ui.New(plat, collection)
+
+	mem := newReleaser(idleRelease, debug.FreeOSMemory)
+	defer mem.stop()
 
 	var ops op.Ops
 	var size image.Point
@@ -91,6 +96,7 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 				u.Activity()
 			}
 			e.Frame(gtx.Ops)
+			mem.frame(time.Now())
 			if plat.Mobile {
 				if top, bottom := u.SystemBars(); top != barTop || bottom != barBottom {
 					barTop, barBottom = top, bottom

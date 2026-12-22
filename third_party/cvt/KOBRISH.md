@@ -8,5 +8,6 @@ Changes, marked `kobrish` in the code:
 - `scrollback.go`: the history doesn't allocate room for 1000 lines ahead (about 24 KiB for each screen).
 - `pack.go` (new), `safe_emulator.go`, fields in `screen.go` and `emulator.go`: a terminal that isn't being used can drop
   the empty cells of its screen (about 200 KiB at 80×24, 1 MiB in a large window).
+- `SafeEmulator.ReadRow` (`pack.go`): copies a line into the caller's buffer, so drawing doesn't allocate every cell.
 
 To update cvt: copy the new version here and reapply these changes.

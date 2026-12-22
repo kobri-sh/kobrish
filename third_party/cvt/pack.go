@@ -73,3 +73,26 @@ func (se *SafeEmulator) rlock() {
 		se.mu.Unlock()
 	}
 }
+
+// ReadRow copies line y, counted from the top of the scrollback, into cells
+// and points row at the copies; row has nil where there is no cell. Drawing
+// reads every row for every frame, and CellAt would allocate each cell.
+func (se *SafeEmulator) ReadRow(y int, cells []uv.Cell, row []*uv.Cell) {
+	se.rlock()
+	defer se.mu.RUnlock()
+	h := se.Emulator.ScrollbackLen()
+	if se.Emulator.IsAltScreen() {
+		h = 0 // full-screen programs have no history
+	}
+	at := se.Emulator.ScrollbackCellAt
+	if y >= h {
+		at, y = se.Emulator.CellAt, y-h
+	}
+	for x := range row {
+		row[x] = nil
+		if c := at(x, y); c != nil {
+			cells[x] = *c
+			row[x] = &cells[x]
+		}
+	}
+}

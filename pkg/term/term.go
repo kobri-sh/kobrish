@@ -90,6 +90,7 @@ type Terminal struct {
 	lastY        float32
 
 	rowBuf    []*uv.Cell
+	rowData   []uv.Cell
 	hover     link // web address under the mouse
 	clickTime time.Duration
 	clickAt   cellPos
