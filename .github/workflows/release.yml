@@ -64,7 +64,7 @@ jobs:
 
   macos:
     needs: check
-    runs-on: macos-15
+    runs-on: macos-15-intel # GitHub often has no arm64 Mac free; the app is universal either way
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
