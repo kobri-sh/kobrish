@@ -43,14 +43,14 @@ The [user guide](docs/user-guide.md) explains every screen with pictures, and li
 
 ## Download
 
-**Version 1.0.0 Beta-2** (64-bit). Older and newer versions are on the [Releases page](https://github.com/kobri-sh/kobrish/releases).
+**Version 1.0.0 Beta-3** (64-bit). Older and newer versions are on the [Releases page](https://github.com/kobri-sh/kobrish/releases).
 
 | System | Download | Install |
 |---|---|---|
-| Windows 10 or newer | [kobrish-v1.0.0-beta-2-windows-setup.exe](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish-v1.0.0-beta-2-windows-setup.exe) | Run it (no administrator rights needed) |
-| Ubuntu / Debian | [kobrish_1.0.0-beta-2_amd64.deb](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish_1.0.0-beta-2_amd64.deb) | `sudo apt install ./<file>.deb` |
-| Fedora / openSUSE | [kobrish-1.0.0-beta-2.x86_64.rpm](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish-1.0.0-beta-2.x86_64.rpm) | `sudo dnf install ./<file>.rpm` |
-| Other Linux | [kobrish-v1.0.0-beta-2-linux-amd64.tar.gz](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish-v1.0.0-beta-2-linux-amd64.tar.gz) | Unpack and run `./install.sh` (or just `./kobrish`) |
+| Windows 10 or newer | [kobrish-v1.0.0-beta-3-windows-setup.exe](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-3/kobrish-v1.0.0-beta-3-windows-setup.exe) | Run it (no administrator rights needed) |
+| Ubuntu / Debian | [kobrish_1.0.0-beta-3_amd64.deb](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-3/kobrish_1.0.0-beta-3_amd64.deb) | `sudo apt install ./<file>.deb` |
+| Fedora / openSUSE | [kobrish-1.0.0-beta-3.x86_64.rpm](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-3/kobrish-1.0.0-beta-3.x86_64.rpm) | `sudo dnf install ./<file>.rpm` |
+| Other Linux | [kobrish-v1.0.0-beta-3-linux-amd64.tar.gz](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-3/kobrish-v1.0.0-beta-3-linux-amd64.tar.gz) | Unpack and run `./install.sh` (or just `./kobrish`) |
 | macOS | [kobrish-v1.0.0-beta-1-macos.dmg](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-1/kobrish-v1.0.0-beta-1-macos.dmg) | Open it and drag the app to Applications |
 
 Windows and macOS may warn you the first time, because the beta isn't signed yet. On Windows choose **More info**,
