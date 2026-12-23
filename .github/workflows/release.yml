@@ -3,8 +3,8 @@
 # creates it). Desktop apps compare their build number with the latest
 # release's tag to announce updates, so never reuse or lower a build number.
 #
-# Optional secrets (signing is off until they exist):
-#   MAC_SIGNKEY, NOTARY_ID, NOTARY_PASS, NOTARY_TEAM  macOS signing/notarizing
+# The Mac app comes from release-macos.yml, which adds it to the same release, so that a wait for one of
+# GitHub's Macs doesn't hold up the others.
 name: release
 
 on:
@@ -62,33 +62,8 @@ jobs:
             build/linux/v*/
             build/windows/v*/
 
-  macos:
-    needs: check
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with: {go-version-file: go.mod}
-      - run: go install gioui.org/cmd/gogio@latest
-      - name: Build
-        env:
-          KOBRISH_REPO: ${{ github.repository }}
-          KOBRISH_MAC_SIGNKEY: ${{ secrets.MAC_SIGNKEY }}
-          KOBRISH_NOTARY_ID: ${{ secrets.NOTARY_ID }}
-          KOBRISH_NOTARY_PASS: ${{ secrets.NOTARY_PASS }}
-          KOBRISH_NOTARY_TEAM: ${{ secrets.NOTARY_TEAM }}
-        # The end of the output also goes into an annotation, which can be read without signing in.
-        run: |
-          set -o pipefail
-          scripts/build.sh --no-bump macos 2>&1 | tee "$RUNNER_TEMP/log" ||
-            { echo "::error::$(tail -40 "$RUNNER_TEMP/log" | awk '{gsub("%","%25"); printf "%s%%0A", $0}')"; exit 1; }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: build/macos/v*/
-
   publish:
-    needs: [linux-windows, macos]
+    needs: linux-windows
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -97,8 +72,7 @@ jobs:
       - name: Collect release files
         run: |
           mkdir out
-          find dist -maxdepth 4 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.exe' \
-            -o -name '*.dmg' -o -name '*.rb' \) -exec cp {} out/ \;
+          find dist -maxdepth 4 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.exe' \) -exec cp {} out/ \;
           (cd out && sha256sum * > SHA256SUMS)
           # Package-manager manifests, for submitting by hand (packaging/README.md).
           (cd dist && find . -type d \( -name winget -o -name scoop \) | tar -czf ../out/manifests.tar.gz -T -)

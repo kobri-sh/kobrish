@@ -1,0 +1,58 @@
+# Builds the Mac app and adds it to the GitHub release that release.yml publishes for the same tag.
+#
+# Often GitHub has no Mac free and gives up after 15 minutes. To try again, push the released commit to the
+# branch release-macos (delete the branch first if it is already there). Never push the tag again for
+# this: deleting the tag of a published release takes the release offline.
+#
+# Optional secrets (signing is off until they exist):
+#   MAC_SIGNKEY, NOTARY_ID, NOTARY_PASS, NOTARY_TEAM  macOS signing/notarizing
+name: release-macos
+
+on:
+  push:
+    tags: ["v*-b*"]
+    branches: [release-macos]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - run: go install gioui.org/cmd/gogio@latest
+      - name: Build
+        env:
+          KOBRISH_REPO: ${{ github.repository }}
+          KOBRISH_MAC_SIGNKEY: ${{ secrets.MAC_SIGNKEY }}
+          KOBRISH_NOTARY_ID: ${{ secrets.NOTARY_ID }}
+          KOBRISH_NOTARY_PASS: ${{ secrets.NOTARY_PASS }}
+          KOBRISH_NOTARY_TEAM: ${{ secrets.NOTARY_TEAM }}
+        # The end of the output also goes into an annotation, which can be read without signing in.
+        run: |
+          set -o pipefail
+          scripts/build.sh --no-bump macos 2>&1 | tee "$RUNNER_TEMP/log" ||
+            { echo "::error::$(tail -40 "$RUNNER_TEMP/log" | awk '{gsub("%","%25"); printf "%s%%0A", $0}')"; exit 1; }
+      # Only a release that passed the tests is there to add to.
+      - name: Add to the release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          tag="$(make -s --no-print-directory print-tag)"
+          mkdir out
+          find build/macos/v* -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.rb' \) -exec cp {} out/ \;
+          ls out/*.dmg
+          n=0
+          until gh release download "$tag" -p SHA256SUMS -O sums --clobber; do
+            n=$((n+1)); [ $n -lt 40 ] || { echo "::error::no release $tag"; exit 1; }
+            sleep 30
+          done
+          grep -vE '\.(dmg|rb)$' sums > out/SHA256SUMS
+          (cd out && shasum -a 256 *.dmg $(ls | grep '\.rb$' || true) >> SHA256SUMS)
+          gh release upload "$tag" out/* --clobber
