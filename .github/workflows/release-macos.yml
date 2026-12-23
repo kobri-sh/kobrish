@@ -1,5 +1,8 @@
 # Builds the Mac app and adds it to the GitHub release that release.yml publishes for the same tag.
 #
+# An Apple silicon and an Intel Mac are asked for at the same time; both make the same universal app. The first
+# one done adds it, the other one then has nothing to do.
+#
 # Often GitHub has no Mac free and gives up after 15 minutes. To try again, push the released commit to the
 # branch release-macos (delete the branch first if it is already there). Never push the tag again for
 # this: deleting the tag of a published release takes the release offline.
@@ -22,13 +25,28 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    env: {GH_TOKEN: "${{ github.token }}"}
     steps:
       - uses: actions/checkout@v7
+      - id: have
+        name: See whether the release has the Mac app already
+        run: |
+          tag="$(make -s --no-print-directory print-tag)"
+          if gh release view "$tag" --json assets -q '.assets[].name' | grep -q '\.dmg$'; then
+            echo "done=1" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-go@v7
+        if: steps.have.outputs.done != '1'
         with: {go-version-file: go.mod}
       - run: go install gioui.org/cmd/gogio@latest
+        if: steps.have.outputs.done != '1'
       - name: Build
+        if: steps.have.outputs.done != '1'
         env:
           KOBRISH_REPO: ${{ github.repository }}
           KOBRISH_MAC_SIGNKEY: ${{ secrets.MAC_SIGNKEY }}
@@ -42,7 +60,7 @@ jobs:
             { echo "::error::$(tail -40 "$RUNNER_TEMP/log" | awk '{gsub("%","%25"); printf "%s%%0A", $0}')"; exit 1; }
       # Only a release that passed the tests is there to add to.
       - name: Add to the release
-        env: {GH_TOKEN: "${{ github.token }}"}
+        if: steps.have.outputs.done != '1'
         run: |
           tag="$(make -s --no-print-directory print-tag)"
           mkdir out
@@ -53,6 +71,12 @@ jobs:
             n=$((n+1)); [ $n -lt 40 ] || { echo "::error::no release $tag"; exit 1; }
             sleep 30
           done
+          # Without --clobber: only the first of the two Macs gets its .dmg in.
+          if ! gh release upload "$tag" out/*.dmg; then
+            gh release view "$tag" --json assets -q '.assets[].name' | grep '\.dmg$'
+            exit 0
+          fi
           grep -vE '\.(dmg|rb)$' sums > out/SHA256SUMS
           (cd out && shasum -a 256 *.dmg $(ls | grep '\.rb$' || true) >> SHA256SUMS)
+          rm out/*.dmg
           gh release upload "$tag" out/* --clobber
