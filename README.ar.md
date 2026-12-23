@@ -52,7 +52,7 @@
 | أوبونتو / ديبيان | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish_1.0.0-beta-2_amd64.deb">kobrish_1.0.0-beta-2_amd64.deb</a> | <code dir="ltr">sudo apt install ./&lt;file&gt;.deb</code> |
 | فيدورا / أوبن سوزي | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish-1.0.0-beta-2.x86_64.rpm">kobrish-1.0.0-beta-2.x86_64.rpm</a> | <code dir="ltr">sudo dnf install ./&lt;file&gt;.rpm</code> |
 | توزيعات لينكس الأخرى | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish-v1.0.0-beta-2-linux-amd64.tar.gz">kobrish-v1.0.0-beta-2-linux-amd64.tar.gz</a> | فك الضغط ثم شغّل <code dir="ltr">./install.sh</code> (أو <code dir="ltr">./kobrish</code> مباشرة) |
-| ماك | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-2/kobrish-v1.0.0-beta-2-macos.dmg">kobrish-v1.0.0-beta-2-macos.dmg</a> | افتحه واسحب التطبيق إلى مجلد التطبيقات |
+| ماك | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-1/kobrish-v1.0.0-beta-1-macos.dmg">kobrish-v1.0.0-beta-1-macos.dmg</a> | افتحه واسحب التطبيق إلى مجلد التطبيقات |
 
 قد يحذّرك ويندوز أو ماك عند أول تشغيل، لأن النسخة التجريبية غير موقّعة بعد. في ويندوز اختر **More info** ثم
 **Run anyway**، وفي ماك اسمح به من **System Settings > Privacy & Security**.
