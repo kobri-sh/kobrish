@@ -210,6 +210,8 @@ type UI struct {
 	page    Page
 	back    []Page
 	modal   Modal
+	keyAsk  *Dialog      // the host key question on screen
+	keyWait []func()     // the others, one after the other (askHostKey)
 	termPal termPalCache // termColors, worked out once per palette
 	over    *popupMenu   // a text field's menu, above any modal
 	overDo  func(gtx C)  // what was chosen in it
@@ -233,6 +235,7 @@ type UI struct {
 	keysScr   keysScreen
 	tunScr    tunnelsScreen
 	favScr    favoritesScreen
+	hostSel   hostSelection
 	xferScr   transfersScreen
 	setScr    settingsScreen
 	editorScr editorScreen
@@ -423,6 +426,7 @@ func (u *UI) unlocked(v *store.Vault) {
 		u.local.openHome()
 		u.page = PageHome
 	}
+	u.retryDropped()
 	u.showUpdateToast()
 	u.offerBio()
 	u.remindPro()
@@ -501,9 +505,16 @@ func (u *UI) goBack() bool {
 	return false
 }
 
-// clearSelection deselects the files on screen, if any.
+// clearSelection deselects the files or servers on screen, if any.
 func (u *UI) clearSelection() bool {
-	if u.locked || u.page != PageFiles {
+	if u.locked {
+		return false
+	}
+	if u.selectingHosts() {
+		u.hostSel.clear()
+		return true
+	}
+	if u.page != PageFiles {
 		return false
 	}
 	any := false
@@ -550,6 +561,9 @@ func (u *UI) Layout(gtx C) D {
 		// what was closed meanwhile, and check every other connection now
 		// rather than at its next, slower keepalive.
 		u.unpark()
+		if !u.locked {
+			u.retryDropped()
+		}
 		u.syncSoon()
 		u.remindPro()
 		for _, s := range u.sessions {

@@ -113,7 +113,11 @@ func (c *Conn) beat() {
 	}
 	defer c.beating.Store(false)
 	every := c.interval()
-	if err := c.ping(every); err != nil {
+	res, err := c.ping(every)
+	if err == errSilent && c.cfg.Patient {
+		err = c.waitOut(res)
+	}
+	if err != nil {
 		select {
 		case <-c.done:
 		default:

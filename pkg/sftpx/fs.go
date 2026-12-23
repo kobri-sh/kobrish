@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -49,12 +50,24 @@ type FS interface {
 }
 
 // Remote wraps an SFTP client.
-type Remote struct{ C *sftp.Client }
+//
+// Everything that holds one (a listing, an open file, a transfer to retry)
+// goes on with the new connection after Use.
+type Remote struct{ c *atomic.Pointer[sftp.Client] }
 
-func (r Remote) ReadDir(d string) ([]fs.FileInfo, error) { return r.C.ReadDir(d) }
-func (r Remote) Stat(p string) (fs.FileInfo, error)      { return r.C.Stat(p) }
-func (r Remote) Lstat(p string) (fs.FileInfo, error)     { return r.C.Lstat(p) }
-func (r Remote) Open(p string) (File, error)             { return r.C.Open(p) }
+func NewRemote(c *sftp.Client) Remote {
+	r := Remote{new(atomic.Pointer[sftp.Client])}
+	r.c.Store(c)
+	return r
+}
+
+// Use replaces the client, after a reconnect to the same server.
+func (r Remote) Use(c *sftp.Client) { r.c.Store(c) }
+
+func (r Remote) ReadDir(d string) ([]fs.FileInfo, error) { return r.c.Load().ReadDir(d) }
+func (r Remote) Stat(p string) (fs.FileInfo, error)      { return r.c.Load().Stat(p) }
+func (r Remote) Lstat(p string) (fs.FileInfo, error)     { return r.c.Load().Lstat(p) }
+func (r Remote) Open(p string) (File, error)             { return r.c.Load().Open(p) }
 func (r Remote) OpenWrite(p string, appendTo bool) (File, error) {
 	flags := os.O_WRONLY | os.O_CREATE
 	if appendTo {
@@ -62,7 +75,7 @@ func (r Remote) OpenWrite(p string, appendTo bool) (File, error) {
 	} else {
 		flags |= os.O_TRUNC
 	}
-	f, err := r.C.OpenFile(p, flags)
+	f, err := r.c.Load().OpenFile(p, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -75,16 +88,16 @@ func (r Remote) OpenWrite(p string, appendTo bool) (File, error) {
 	}
 	return f, nil
 }
-func (r Remote) Mkdir(p string) error                { return r.C.Mkdir(p) }
-func (r Remote) MkdirAll(p string) error             { return r.C.MkdirAll(p) }
-func (r Remote) Remove(p string) error               { return r.C.Remove(p) }
-func (r Remote) RemoveDir(p string) error            { return r.C.RemoveDirectory(p) }
-func (r Remote) Rename(a, b string) error            { return r.C.PosixRename(a, b) }
-func (r Remote) Chmod(p string, m fs.FileMode) error { return r.C.Chmod(p, m) }
+func (r Remote) Mkdir(p string) error                { return r.c.Load().Mkdir(p) }
+func (r Remote) MkdirAll(p string) error             { return r.c.Load().MkdirAll(p) }
+func (r Remote) Remove(p string) error               { return r.c.Load().Remove(p) }
+func (r Remote) RemoveDir(p string) error            { return r.c.Load().RemoveDirectory(p) }
+func (r Remote) Rename(a, b string) error            { return r.c.Load().PosixRename(a, b) }
+func (r Remote) Chmod(p string, m fs.FileMode) error { return r.c.Load().Chmod(p, m) }
 func (r Remote) Join(e ...string) string             { return path.Join(e...) }
 func (r Remote) Dir(p string) string                 { return path.Dir(p) }
 func (r Remote) Base(p string) string                { return path.Base(p) }
-func (r Remote) Home() (string, error)               { return r.C.Getwd() }
+func (r Remote) Home() (string, error)               { return r.c.Load().Getwd() }
 func (r Remote) Remote() bool                        { return true }
 
 // Local is the device file system.

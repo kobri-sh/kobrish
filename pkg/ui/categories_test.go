@@ -117,6 +117,167 @@ func TestCategoriesOnPages(t *testing.T) {
 	}
 }
 
+func item(t *testing.T, u *UI, label string) func() {
+	t.Helper()
+	m, ok := u.modal.(*Menu)
+	if !ok {
+		t.Fatalf("no menu but %T", u.modal)
+	}
+	for _, it := range m.Items {
+		if it.Label == label {
+			return func() { u.modal = nil; it.Action() }
+		}
+	}
+	return nil
+}
+
+func offersConnect(u *UI) bool {
+	label, _, _ := strings.Cut(i18n.T("cat.connectall"), "(")
+	return slices.ContainsFunc(u.modal.(*Menu).Items, func(it MenuItem) bool { return strings.HasPrefix(it.Label, label) })
+}
+
+func TestFoldCategories(t *testing.T) {
+	e, u := openEnv(t)
+	u.page, u.home.tab = PageHome, 1
+	work, home := u.data.AddCategory("Work"), u.data.AddCategory("Home")
+	u.setCategory("h2", work.ID)
+	count := func() int {
+		groups, searching := u.home.groups(u)
+		return len(u.home.cats.groupItems(u, groups, !searching, func(gtx C, h store.Host) D { return D{} }))
+	}
+	const heads = 1 + 3 // the row to hide all, and Work, Home, General
+	if n := count(); n != heads+4 {
+		t.Fatalf("%d rows", n)
+	}
+	u.data.Fold(true, work.ID)
+	if n := count(); n != heads+3 {
+		t.Fatalf("Work folded: %d rows", n)
+	}
+	u.data.Fold(true, work.ID, home.ID, "")
+	if n := count(); n != heads || len(u.data.Settings.FoldedCats) != 3 {
+		t.Fatalf("all folded: %d rows, %q", n, u.data.Settings.FoldedCats)
+	}
+	e.frame(1280, 800)
+	e.frame(360, 740)
+
+	// Kept in the vault; not sent to other devices.
+	u.save()
+	u.flushSave()
+	v, err := store.Open(u.plat.DataDir, "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Data.Folded(work.ID) || !v.Data.Folded("") || v.Data.Shared().Settings.FoldedCats != nil {
+		t.Fatalf("saved: %q", v.Data.Settings.FoldedCats)
+	}
+	v.Close()
+
+	// A search shows what it finds, folded or not.
+	u.home.searching, u.home.search = true, newField("", true)
+	u.home.search.Editor.SetText("staging")
+	if n := count(); n != 2 {
+		t.Fatalf("search: %d rows", n)
+	}
+	u.home.searching = false
+	u.data.DeleteCategory(work.ID)
+	u.data.Fold(false, "")
+	if f := u.data.Settings.FoldedCats; len(f) != 1 || f[0] != home.ID {
+		t.Fatalf("left: %q", f)
+	}
+}
+
+func TestCategoryMenuInFavorites(t *testing.T) {
+	_, u := openEnv(t)
+	a := u.data.AddCategory("A")
+	u.data.AddCategory("B")
+	c := u.data.AddCategory("C")
+	u.setCategory("h1", a.ID)
+	u.setCategory("h2", c.ID)
+	groups := []catGroup{{Category: a}, {Category: c}, {}} // B has no favorite
+	u.categoryMenu(a, groups)
+	if item(t, u, i18n.T("cat.up")) != nil {
+		t.Fatal("the first can move up")
+	}
+	item(t, u, i18n.T("cat.down"))()
+	var got string
+	for _, x := range u.data.SortedCategories() {
+		got += x.Name
+	}
+	if got != "BCA" {
+		t.Fatal(got)
+	}
+}
+
+func TestAddServersToCategory(t *testing.T) {
+	e, u := openEnv(t)
+	work, home := u.data.AddCategory("Work"), u.data.AddCategory("Home")
+	u.setCategory("h2", home.ID)
+	groups, _ := u.home.groups(u)
+	u.categoryMenu(work, groups)
+	if offersConnect(u) {
+		t.Fatal("an empty category can be connected")
+	}
+	item(t, u, i18n.T("cat.addservers"))()
+	for _, s := range [][2]int{{360, 740}, {740, 320}, {1280, 800}} {
+		e.frame(s[0], s[1])
+	}
+	d := u.modal.(*Dialog)
+	d.press(u, 1) // nothing chosen
+	if h, _ := u.data.Host("h2"); u.modal != nil || h.Category != home.ID {
+		t.Fatalf("moved %q", h.Category)
+	}
+}
+
+// Connecting a whole category asks about each new server's key in turn.
+func TestConnectAll(t *testing.T) {
+	_, u := openEnv(t)
+	work := u.data.AddCategory("Work")
+	base, _ := u.data.Host("h1")
+	u.data.KnownHosts = nil
+	const n = 7 // more than the free ones
+	for i := range n {
+		h := base
+		h.ID, h.Name, h.Category = fmt.Sprintf("s%d", i), fmt.Sprintf("s%d", i), work.ID
+		u.data.PutHost(h)
+	}
+	u.categoryMenu(work, []catGroup{{Category: work}})
+	page := u.page
+	item(t, u, i18n.F("cat.connectall", n))()
+	if len(u.sessions) != n || u.page != page || u.active != u.sessions[0] {
+		t.Fatalf("%d sessions, page %v", len(u.sessions), u.page)
+	}
+	asked, waited := 0, 0
+	ok := pump(t, u, 20*time.Second, func() bool {
+		waited = max(waited, len(u.keyWait))
+		if d, ok := u.modal.(*Dialog); ok && len(u.keyWait) == n-1-asked {
+			asked++
+			d.press(u, 1)
+		}
+		return !slices.ContainsFunc(u.sessions, func(s *Session) bool { return !s.connected() })
+	})
+	if !ok || asked != n || waited != n-1 {
+		t.Fatalf("connected %v, asked %d, waited %d", ok, asked, waited)
+	}
+	for _, s := range u.sessions {
+		if len(s.Terms) != 0 {
+			t.Fatal("a terminal was opened")
+		}
+	}
+	u.categoryMenu(work, []catGroup{{Category: work}})
+	if offersConnect(u) {
+		t.Fatal("offered again")
+	}
+	u.modal = nil
+
+	// Without Pro on a phone nothing connects this way.
+	u.disconnectAll()
+	u.plat.ProState = func() ProState { return ProState{} }
+	if u.connectAll(u.data.Hosts); len(u.sessions) != 0 {
+		t.Fatal("connected without Pro")
+	}
+	u.Shutdown()
+}
+
 func TestConnectionLimit(t *testing.T) {
 	_, u := openEnv(t)
 	base, _ := u.data.Host("h1")

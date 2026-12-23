@@ -47,6 +47,13 @@ func modeBit(m ansi.Mode) uint32 {
 // setMode runs inside cvt's Write.
 func (t *Terminal) setMode(m ansi.Mode, on bool) {
 	bit := modeBit(m)
+	if bit == lineEditor {
+		if on {
+			t.promptOn()
+		} else {
+			t.promptOff()
+		}
+	}
 	for bit != 0 {
 		old := t.modes.Load()
 		v := old | bit

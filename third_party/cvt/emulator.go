@@ -295,6 +295,16 @@ func (e *Emulator) Close() error {
 	return e.pw.CloseWithError(io.EOF) //nolint:wrapcheck
 }
 
+// Reopen lets a closed terminal be written to again, with its screen, history
+// and modes as they were and a new input pipe. Readers of the old pipe must have
+// returned. (kobrish)
+func (e *Emulator) Reopen() {
+	if e.closed.Load() {
+		e.pr, e.pw = io.Pipe()
+		e.closed.Store(false)
+	}
+}
+
 // Write writes data to the terminal output buffer.
 func (e *Emulator) Write(p []byte) (n int, err error) {
 	if e.closed.Load() {

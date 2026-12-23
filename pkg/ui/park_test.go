@@ -58,8 +58,8 @@ func TestParkInBackground(t *testing.T) {
 	if !pump(t, u, 5*time.Second, func() bool { return s.connected() && s.Conn != first && s.Remote != nil && s.Remote.Path == dir }) {
 		t.Fatalf("not reconnected on return: state=%v err=%q", s.State, s.Err)
 	}
-	if len(s.Terms) != 0 {
-		t.Errorf("terminals should be gone after a background close: %d", len(s.Terms))
+	if !pump(t, u, 5*time.Second, func() bool { return len(s.Terms) == 1 && s.Terms[0].t.Alive() }) {
+		t.Errorf("the terminal didn't come back: %d", len(s.Terms))
 	}
 	if s.parked.Load() {
 		t.Error("still marked parked")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -50,11 +51,9 @@ type Session struct {
 	opening              int    // shells on their way
 	showNext             bool   // go to the terminal once the next one is open
 	home                 string // the server's home folder, once known
-	// What a reconnect goes back to: the folder, and a shell per terminal.
-	back       string
-	backShells []backShell
-	backActive int
-	backFocus  bool
+	reviving             int    // terminals waiting for a new shell after a reconnect
+	retrying             bool   // automatic reconnects are on their way
+	retryGen             int    // the newest of their timers; older ones do nothing
 
 	Terms      []*termTab
 	ActiveTerm int
@@ -86,12 +85,6 @@ type termTab struct {
 	lastTap  time.Time // for double-clicks
 }
 
-// backShell is a terminal to open again after a reconnect.
-type backShell struct {
-	dir  string // "" = home
-	name string
-}
-
 // tabLabel is what a terminal tab is called: the name given to it, else the
 // server's and the tab's number.
 func (s *Session) tabLabel(tab *termTab) string {
@@ -102,6 +95,22 @@ func (s *Session) tabLabel(tab *termTab) string {
 }
 
 func (s *Session) connected() bool { return s.State == sConnected && s.Conn != nil }
+
+// lost reports whether the connection of s ended. s is nil for local files.
+func (s *Session) lost() bool {
+	if s == nil {
+		return false
+	}
+	if !s.connected() {
+		return true
+	}
+	select {
+	case <-s.Conn.Done(): // onClosed hasn't run yet
+		return true
+	default:
+		return false
+	}
+}
 
 // knownHosts adapts pinned keys for the dial goroutine: it reads a snapshot
 // and writes back through the UI goroutine.
@@ -184,7 +193,16 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 		Addr: h.Addr, Port: h.Port, User: h.User,
 		KeepAlive: time.Duration(u.data.Settings.KeepAliveSec) * time.Second,
 		Timeout:   20 * time.Second,
-		Idle:      u.idle,
+	}
+	if u.mobile() {
+		// Fewer pings while nobody looks save a phone's battery. A computer keeps
+		// the pace: routers and firewalls drop connections that are quiet for long.
+		cfg.Idle = u.idle
+	} else {
+		// A VPN that comes back within minutes finds its shells still running.
+		// (Phones close connections themselves when the network changes.)
+		cfg.Patient = true
+		cfg.OnSilent = func() { u.post(func() {}) } // draw what waiting() says
 	}
 	switch h.Auth {
 	case store.AuthKey:
@@ -211,7 +229,7 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 	cfg.KnownHosts = &knownHosts{u: u, snap: snap}
 	cfg.ConfirmHostKey = func(req sshx.HostKeyRequest) bool {
 		reply := make(chan bool, 1)
-		u.post(func() { u.showHostKeyDialog(req, reply) })
+		u.post(func() { u.askHostKey(ctx, req, reply) })
 		select {
 		case ok := <-reply:
 			return ok
@@ -258,21 +276,21 @@ func (s *Session) dial() {
 func (s *Session) fail(err error) {
 	s.State = sFailed
 	s.Err = friendlyErr(err)
-	if s.retries > 0 && s.retries < maxRetries && !errors.Is(err, sshx.ErrHostKeyRejected) && !strings.Contains(err.Error(), "unable to authenticate") {
-		// Still auto-reconnecting after a drop: keep pending actions and retry quietly.
+	if s.retries > 0 && !errors.Is(err, sshx.ErrHostKeyRejected) && !strings.Contains(err.Error(), "unable to authenticate") {
+		// Still reconnecting after a drop: keep pending actions and retry quietly.
 		s.scheduleReconnect()
 		return
 	}
-	s.after = nil
-	if !s.lostBarShown() && !(s.u.page == PageFiles && s.u.active == s && s.Remote == nil) { // the page says it
+	s.after, s.retrying = nil, false
+	if !s.lostShown() {
 		s.u.toastErr(i18n.F("conn.failed", s.Host.Title(), s.Err))
 	}
 }
 
-// lostBarShown reports whether the terminal page already says that s is
-// disconnected; a message would cover its Retry button.
-func (s *Session) lostBarShown() bool {
-	return s.u.page == PageTerminal && s.u.active == s && len(s.Terms) > 0
+// lostShown reports whether the page already says that s is disconnected; a
+// message would cover its Retry button.
+func (s *Session) lostShown() bool {
+	return s.u.active == s && (s.u.page == PageFiles || s.u.page == PageTerminal && len(s.Terms) > 0)
 }
 
 func friendlyErr(err error) string {
@@ -294,16 +312,20 @@ func friendlyErr(err error) string {
 func (s *Session) onConnected(conn *sshx.Conn) {
 	u := s.u
 	s.Conn, s.State = conn, sConnected
-	s.retries = 0
-	s.dropShells()
+	s.retries, s.retrying = 0, false
+	s.restoreShells()
 	u.data.TouchHost(s.Host.ID)
 	u.save()
 	start := s.Host.StartDir
-	if s.back != "" {
-		start, s.back = s.back, ""
+	if s.Remote != nil {
+		start = s.Remote.Path // reconnected: the list stays where it is
 	}
 	conn.OnClose(func(err error) {
-		u.post(func() { s.onClosed(err) })
+		u.post(func() {
+			if s.Conn == conn { // not given up for a new one (reopen)
+				s.onClosed(err)
+			}
+		})
 	})
 	go func() {
 		cl, err := conn.SFTP()
@@ -328,12 +350,23 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 			if home != "" {
 				s.home = home
 			}
-			s.Remote = newBrowser(u, sftpx.Remote{C: cl}, s)
-			s.Remote.open(start)
+			if s.Conn != conn {
+				return // dropped again meanwhile
+			}
+			if b := s.Remote; b == nil {
+				s.Remote = newBrowser(u, sftpx.NewRemote(cl), s)
+				s.Remote.open(start)
+			} else {
+				b.fs.(sftpx.Remote).Use(cl)
+				if missing != "" && b.Path == missing {
+					b.open(start)
+				} else {
+					b.load() // perhaps another folder than at the drop
+				}
+			}
 			if missing != "" {
 				u.toastMsg(i18n.F("files.startgone", missing))
 			}
-			s.restoreShells(s.backShells)
 			after := s.after
 			s.after = nil
 			for _, f := range after {
@@ -359,7 +392,7 @@ func (s *Session) onClosed(err error) {
 		s.Err = friendlyErr(err)
 	}
 	if wasConnected {
-		if !s.lostBarShown() {
+		if !s.lostShown() {
 			s.u.toastMsg(i18n.F("conn.closed", s.Host.Title()))
 		}
 		s.retries = 0
@@ -367,24 +400,63 @@ func (s *Session) onClosed(err error) {
 	}
 }
 
-// maxRetries bounds automatic reconnects after an unexpected drop (for
-// example a network change or the phone waking up). Backoff: 2s, 4s, 8s.
-const maxRetries = 3
-
-func (s *Session) scheduleReconnect() {
-	if s.retries >= maxRetries {
-		return
+// retryDelay is the pause before the nth automatic reconnect after a drop: 2, 4
+// and 8 s, then every 15 s, and once a minute after ten minutes.
+func retryDelay(n int) time.Duration {
+	switch {
+	case n <= 3:
+		return time.Duration(1<<n) * time.Second
+	case n <= 43:
+		return 15 * time.Second
 	}
+	return time.Minute
+}
+
+// scheduleReconnect tries again until the server is back, the user disconnects or
+// it refuses the login (fail). Not while nobody can see it: a locked app has no
+// passwords at hand, and a phone in the background should sleep. retryDropped
+// goes on from there.
+func (s *Session) scheduleReconnect() {
 	s.retries++
-	delay := time.Duration(1<<s.retries) * time.Second
-	u := s.u
-	time.AfterFunc(delay, func() {
+	s.retrying = true
+	s.retryGen++
+	u, gen := s.u, s.retryGen
+	time.AfterFunc(retryDelay(s.retries), func() {
+		if u.mobile() && u.idle() {
+			return
+		}
 		u.post(func() {
-			if (s.State == sClosed || s.State == sFailed) && u.hasSession(s) && !u.locked {
-				s.reconnect()
+			if gen == s.retryGen && !u.locked {
+				s.retryNow()
 			}
 		})
 	})
+}
+
+func (s *Session) retryNow() {
+	if s.retrying && (s.State == sClosed || s.State == sFailed) && s.u.hasSession(s) {
+		s.reconnect()
+	}
+}
+
+// retryDropped reconnects dropped sessions at once, back from the lock screen or
+// the background.
+func (u *UI) retryDropped() {
+	for _, s := range u.sessions {
+		s.retryNow()
+	}
+}
+
+// waiting reports that the server of a connected session doesn't answer, and
+// the connection is kept because it may yet (sshx.Config.Patient).
+func (s *Session) waiting() bool { return s.connected() && s.Conn.Silent() }
+
+// giveUp replaces a connection that doesn't answer with a new one.
+func (s *Session) giveUp() {
+	go s.Conn.Abort()
+	s.Conn, s.State = nil, sClosed
+	s.retries, s.retrying = 1, true
+	s.reconnect()
 }
 
 func (u *UI) hasSession(s *Session) bool {
@@ -412,10 +484,9 @@ func (s *Session) setHost(h store.Host) {
 			t.t.Close()
 		}
 		s.Terms, s.ActiveTerm, s.Remote, s.home = nil, 0, nil, ""
-		s.back, s.backShells = "", nil
 	}
 	if s.Host.StartDir != h.StartDir {
-		s.back, s.Remote = "", nil
+		s.Remote = nil
 	}
 	s.Host = h
 }
@@ -448,10 +519,6 @@ func (s *Session) reconnect() {
 		s.setHost(h)
 	}
 	s.prev, s.Stats = nil, stats.Snapshot{}
-	if s.Remote != nil {
-		s.back = s.Remote.Path
-	}
-	s.Remote = nil
 	s.dial()
 }
 
@@ -627,41 +694,62 @@ func (u *UI) launchLayout() {
 	}
 }
 
-// dropShells closes the terminals cut off by a drop and notes where they were.
-// Until the server is back they stay, so that their output can be read.
-func (s *Session) dropShells() {
-	s.backShells, s.backActive, s.backFocus = nil, s.ActiveTerm, false
-	for _, t := range s.Terms {
-		dir := t.t.Cwd()
-		if dir == "" {
-			dir = t.dir
-		}
-		s.backShells = append(s.backShells, backShell{dir, t.name})
-		s.backFocus = s.backFocus || t.t.Focused()
-		t.t.Close()
+// restoreShells goes on in the tabs whose shells were cut off by a drop: a new
+// shell in the folder each was in, under the output that is already there. The
+// command that was running is typed again, and started if it only shows
+// something (term.OnlyWatches); anything else waits for the user's Enter.
+func (s *Session) restoreShells() {
+	u, conn := s.u, s.Conn
+	type lost struct {
+		tab        *termTab
+		cmd, dir   string
+		cols, rows int
 	}
-	s.Terms, s.ActiveTerm, s.termSeq = nil, 0, 0
-}
-
-// restoreShells opens a shell in each folder, one after the other so that the
-// tabs keep their order, after a reconnect.
-func (s *Session) restoreShells(dirs []backShell) {
-	if len(dirs) == 0 {
+	var tabs []lost
+	for _, tab := range s.Terms {
+		cols, rows := tab.t.Size()
+		cmd, dir := tab.t.LeftOff()
+		if dir == "" {
+			dir = s.termDir(tab.t)
+		}
+		tabs = append(tabs, lost{tab, cmd, dir, cols, rows})
+	}
+	if s.reviving = len(tabs); s.reviving == 0 {
 		return
 	}
-	s.startShell(dirs[0].dir, func(t *term.Terminal) {
-		if tab := s.Terms[len(s.Terms)-1]; tab.t == t {
-			tab.name = dirs[0].name
+	go func() {
+		for _, l := range tabs {
+			sh, err := conn.OpenShell(l.cols, l.rows)
+			if err == nil {
+				l.tab.t.Finish()
+			}
+			u.post(func() {
+				here := s.Conn == conn && s.connected() && slices.Contains(s.Terms, l.tab)
+				if s.Conn == conn {
+					s.reviving--
+				}
+				switch {
+				case err != nil && here:
+					u.toastErr(i18n.F("err.shell", errText(err)))
+				case err == nil && !here: // closed, or dropped again meanwhile
+					sh.Close()
+				case err == nil:
+					notify, attached := s.shellNotify(sh, l.dir, l.cmd)
+					note := "term.resumed"
+					switch {
+					case l.cmd == "":
+					case term.OnlyWatches(l.cmd):
+						note = "term.resumed.run"
+					default:
+						note = "term.resumed.ask"
+					}
+					note = i18n.F(note, time.Now().Format("15:04"))
+					l.tab.t.Reattach(sh.Stdout, sh.Stdin, sh, notify, note)
+					attached(l.tab.t)
+				}
+			})
 		}
-		if len(dirs) > 1 {
-			s.restoreShells(dirs[1:])
-			return
-		}
-		s.ActiveTerm = min(s.backActive, len(s.Terms)-1)
-		if s.backFocus {
-			s.activeTerm().RequestFocus(false)
-		}
-	})
+	}()
 }
 
 // startShell opens a shell in a new tab, then calls ready if it isn't nil.
@@ -681,35 +769,13 @@ func (s *Session) startShell(dir string, ready func(*term.Terminal)) {
 				u.toastErr(i18n.F("err.shell", errText(err)))
 				return
 			}
-			// Output can arrive before New returns; redraw then, to be safe.
-			var tp atomic.Pointer[term.Terminal]
-			var ended atomic.Bool
-			var lastOut atomic.Int64
-			notify := func() {
-				lastOut.Store(time.Now().UnixNano())
-				if t := tp.Load(); t != nil {
-					u.termChanged(t)
-					if !t.Alive() && ended.CompareAndSwap(false, true) {
-						s.shellEnded(t, sh.Wait())
-					}
-				} else {
-					u.plat.Invalidate()
-				}
+			if s.Conn != conn { // dropped while it opened
+				sh.Close()
+				return
 			}
+			notify, attached := s.shellNotify(sh, dir, "")
 			t := term.New(sh.Stdout, sh.Stdin, sh, notify, u.data.Settings.ScrollbackRows)
-			tp.Store(t)
-			if dir != "" && dir != s.home {
-				go func() {
-					// Typed at the prompt: before the shell shows it, the
-					// terminal would echo the line a second time.
-					for start := time.Now(); time.Since(start) < 3*time.Second && t.Alive(); time.Sleep(30 * time.Millisecond) {
-						if at := lastOut.Load(); at != 0 && time.Since(time.Unix(0, at)) > 150*time.Millisecond {
-							break
-						}
-					}
-					sh.Stdin.Write([]byte(" cd " + sshx.ShellQuote(dir) + "\r"))
-				}()
-			}
+			attached(t)
 			s.termSeq++
 			s.Terms = append(s.Terms, &termTab{t: t, n: s.termSeq, dir: dir})
 			s.ActiveTerm = len(s.Terms) - 1
@@ -724,6 +790,76 @@ func (s *Session) startShell(dir string, ready func(*term.Terminal)) {
 			}
 		})
 	}()
+}
+
+// quoteDir quotes a folder for the shell, which has to see a leading "~" itself.
+func quoteDir(dir string) string {
+	if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+		return "~/" + sshx.ShellQuote(rest)
+	}
+	return sshx.ShellQuote(dir)
+}
+
+// shellNotify is what the terminal of sh calls when its screen changes. Once
+// there is a terminal, call attached, which also sends the shell to dir and types
+// cmd, the command to go on with.
+func (s *Session) shellNotify(sh *sshx.Shell, dir, cmd string) (notify func(), attached func(*term.Terminal)) {
+	u := s.u
+	// Output can arrive before the terminal is known here; redraw then, to be safe.
+	var tp atomic.Pointer[term.Terminal]
+	var ended atomic.Bool
+	var lastOut atomic.Int64
+	notify = func() {
+		lastOut.Store(time.Now().UnixNano())
+		if t := tp.Load(); t != nil {
+			u.termChanged(t)
+			if !t.Alive() && ended.CompareAndSwap(false, true) {
+				s.shellEnded(t, sh.Wait())
+			}
+		} else {
+			u.plat.Invalidate()
+		}
+	}
+	attached = func(t *term.Terminal) {
+		tp.Store(t)
+		if dir == s.home || dir == "~" {
+			dir = ""
+		}
+		if dir == "" && cmd == "" {
+			return
+		}
+		go func() {
+			// Typed at the prompt: before the shell shows it, the
+			// terminal would echo the line a second time.
+			quiet := func(d time.Duration, ready func() bool) bool {
+				for start := time.Now(); time.Since(start) < d && t.Alive(); time.Sleep(30 * time.Millisecond) {
+					if at := lastOut.Load(); at != 0 && ready() && time.Since(time.Unix(0, at)) > 150*time.Millisecond {
+						return true
+					}
+				}
+				return false
+			}
+			quiet(3*time.Second, func() bool { return true })
+			seen := int64(0)
+			if dir != "" {
+				seen = t.Prompts()
+				sh.Stdin.Write([]byte(" cd " + quoteDir(dir) + "\r"))
+			}
+			if cmd == "" || !quiet(10*time.Second, func() bool { return t.Prompts() > seen }) {
+				return
+			}
+			u.post(func() {
+				if !t.Alive() || !t.Untouched() {
+					return // the user is typing already
+				}
+				t.SendText(cmd)
+				if term.OnlyWatches(cmd) {
+					t.SendText("\r")
+				}
+			})
+		}()
+	}
+	return notify, attached
 }
 
 func (s *Session) activeTerm() *term.Terminal {

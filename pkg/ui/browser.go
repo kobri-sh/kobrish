@@ -26,6 +26,7 @@ type Browser struct {
 
 	Path    string
 	entries []sftpx.Entry
+	listed  string // the folder entries are from
 	view    []sftpx.Entry
 	loading bool
 	err     string
@@ -156,11 +157,14 @@ func (b *Browser) load() {
 				return
 			}
 			b.loading = false
+			if err != nil && b.sess.lost() && b.listed == dir {
+				return // what was there stays in view; the reconnect lists it again
+			}
 			if err != nil {
 				b.err = errText(err)
-				b.entries = nil
+				b.entries, b.listed = nil, ""
 			} else {
-				b.entries = es
+				b.entries, b.listed = es, dir
 				b.children = map[string]childCount{}
 				b.countChildren(gen, es)
 			}

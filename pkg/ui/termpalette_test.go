@@ -118,9 +118,9 @@ func TestTabName(t *testing.T) {
 	if s.tabLabel(tab) != "my logs" {
 		t.Errorf("label = %q, want my logs", s.tabLabel(tab))
 	}
-	s.dropShells()
-	s.restoreShells(s.backShells)
-	if !pump(t, u, 5*time.Second, func() bool { return len(s.Terms) == 1 }) {
+	first := s.Conn
+	first.Close()
+	if !pump(t, u, 8*time.Second, func() bool { return s.connected() && s.Conn != first && s.reviving == 0 && tab.t.Alive() }) {
 		t.Fatal("no shell after the reconnect")
 	}
 	tab = s.Terms[0]

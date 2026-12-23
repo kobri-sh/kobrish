@@ -150,6 +150,9 @@ type Settings struct {
 	// "N items" for remote folders: "" = always, "wifi" = not on metered
 	// networks (phones), "off" = never.
 	FolderCounts string `json:"folder_counts,omitempty"`
+	// Categories folded on this device, by ID; NoCategory for the servers
+	// without one.
+	FoldedCats []string `json:"folded_cats,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }

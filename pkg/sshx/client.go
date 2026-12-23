@@ -61,6 +61,10 @@ type Config struct {
 	// frames). Keepalives then go out every IdleKeepAlive instead, which
 	// spares the radio and battery; Poke restores the normal pace at once.
 	Idle func() bool
+	// Patient keeps a connection that stopped answering while the server can't
+	// be reached (patient.go). OnSilent is called when Silent changes.
+	Patient  bool
+	OnSilent func()
 }
 
 // IdleKeepAlive is the keepalive interval while Config.Idle reports true.
@@ -91,6 +95,7 @@ type Conn struct {
 	sftpMu sync.Mutex
 	sftp   *sftp.Client
 
+	silent  atomic.Bool // patient.go
 	beating atomic.Bool // a keepalive is in flight (kahub.go)
 	done    chan struct{}
 	once    sync.Once
@@ -168,6 +173,9 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	raw, err := d.DialContext(ctx, "tcp", hostPort)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Patient {
+		persist(raw)
 	}
 	// Abort the handshake if ctx is cancelled.
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
@@ -267,7 +275,9 @@ func (c *Conn) Poke() {
 	}
 }
 
-func (c *Conn) ping(timeout time.Duration) error {
+// ping asks the server for a sign of life. If none came in time it returns
+// errSilent and where the answer will still arrive.
+func (c *Conn) ping(timeout time.Duration) (<-chan error, error) {
 	res := make(chan error, 1)
 	start := time.Now()
 	go func() {
@@ -279,14 +289,14 @@ func (c *Conn) ping(timeout time.Duration) error {
 		// Servers reply with failure to unknown requests; any reply is alive.
 		// SendRequest only errors when the transport is gone.
 		if err != nil {
-			return err
+			return nil, err
 		}
 		c.latency.Store(int64(time.Since(start)))
-		return nil
+		return nil, nil
 	case <-time.After(timeout * 2):
-		return errors.New("server not responding")
+		return res, errSilent
 	case <-c.done:
-		return io.EOF
+		return nil, io.EOF
 	}
 }
 
@@ -341,6 +351,13 @@ func (c *Conn) Close() error {
 	err := c.Client.Close()
 	c.finish(nil)
 	return err
+}
+
+// Abort drops the connection without a word to the server, which Close could
+// wait for when nothing gets through.
+func (c *Conn) Abort() {
+	c.finish(nil)
+	c.Client.Close()
 }
 
 // drain is io.Discard with a small buffer. Each open channel keeps one for as

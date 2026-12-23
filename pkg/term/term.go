@@ -56,11 +56,12 @@ type Shell interface {
 type Terminal struct {
 	emu    *cvt.SafeEmulator
 	alts   *altScreens // nil if cvt's internals changed (see altscreen.go)
-	stdin  io.Writer
 	shell  Shell
 	notify func()
 
-	mu       sync.Mutex
+	loops sync.WaitGroup // the shell's readLoop and inputLoop
+
+	mu       sync.Mutex // also guards shell and notify, which Reattach changes
 	title    string
 	cwd      string
 	altOn    bool
@@ -69,6 +70,9 @@ type Terminal struct {
 	wantSize [2]int // newest size to tell the server (resize.go)
 	telling  bool
 	closed   atomic.Bool
+	track    cmdTrack    // the running command (command.go), guarded by mu
+	unread   atomic.Bool // a prompt came and nothing was typed yet
+	prompts  atomic.Int64
 	modes    atomic.Uint32 // mouse and focus reporting (mouse.go)
 	exitErr  error
 	lastPost atomic.Int64
@@ -152,7 +156,7 @@ func (t *Terminal) act(a Action, arg string) bool { return t.OnAction != nil && 
 // New starts a terminal reading stdout and writing input to stdin. notify is
 // called (throttled) when the screen changes.
 func New(stdout io.Reader, stdin io.Writer, sh Shell, notify func(), scrollback int) *Terminal {
-	t := &Terminal{emu: cvt.NewSafeEmulator(80, 24), stdin: stdin, shell: sh, notify: notify, cols: 80, rows: 24}
+	t := &Terminal{emu: cvt.NewSafeEmulator(80, 24), shell: sh, notify: notify, cols: 80, rows: 24}
 	shrinkParser(t.emu.Emulator, smallParserData)
 	alts, lazyAlt := findAltScreens(t.emu)
 	if lazyAlt {
@@ -191,9 +195,54 @@ func New(stdout io.Reader, stdin io.Writer, sh Shell, notify func(), scrollback 
 	})
 	t.emu.Emulator.RegisterOscHandler(52, t.setClipboard)
 	t.used()
-	go t.readLoop(stdout)
-	go t.inputLoop()
+	t.start(stdout, stdin)
 	return t
+}
+
+func (t *Terminal) start(stdout io.Reader, stdin io.Writer) {
+	t.loops.Add(2)
+	go func() { defer t.loops.Done(); t.readLoop(stdout) }()
+	go func() { defer t.loops.Done(); t.inputLoop(stdin) }()
+}
+
+// Finish closes the shell and waits until nothing of it is left to read. It can
+// block for a moment: not for the frame goroutine.
+func (t *Terminal) Finish() {
+	t.Close()
+	t.loops.Wait()
+}
+
+// modesOff undoes what the program that was cut off may have changed: half a
+// sequence (CAN), mouse and focus reports, bracketed paste, a hidden cursor,
+// wrapping, margins (which move the cursor), colours, character sets, keypad.
+const modesOff = "\x18\x1b[?9;1000;1002;1003;1004;1005;1006;1015;1016;2004;2026;2048;1;5;6l\x1b[?7;25h\x1b[4;20l" +
+	"\x1b7\x1b[r\x1b8\x1b[0m\x1b(B\x1b)B\x0f\x1b>\x1b[0 q"
+
+// Reattach goes on with a new shell after the old one was cut off: the output
+// and history stay, and note says on a line of its own that a new shell starts.
+// Call it on the frame goroutine, after Finish.
+func (t *Terminal) Reattach(stdout io.Reader, stdin io.Writer, sh Shell, notify func(), note string) {
+	t.emu.Reopen()
+	if t.emu.IsAltScreen() {
+		t.emu.WriteString("\x18\x1b[?47;1047;1049l") // vim is gone: back to what was under it
+	}
+	t.emu.WriteString(modesOff)
+	t.modes.Store(0)
+	if t.emu.CursorPosition().X > 0 {
+		t.emu.WriteString("\r\n")
+	}
+	t.emu.WriteString("\x1b[2m" + note + "\x1b[0m\r\n")
+	t.mu.Lock()
+	t.shell, t.notify = sh, notify
+	t.title, t.exitErr = "", nil
+	t.track = cmdTrack{}
+	t.unread.Store(false)
+	t.mu.Unlock()
+	t.mouseBtn = 0
+	t.closed.Store(false)
+	t.used()
+	t.start(stdout, stdin)
+	t.tellSize(t.cols, t.rows) // it may have changed while the shell was opening
 }
 
 // parserDataSize caps OSC/DCS payloads (titles, OSC 7 folders, OSC 8
@@ -334,17 +383,20 @@ func (t *Terminal) post() {
 
 func (t *Terminal) notifyNow() {
 	t.lastPost.Store(time.Now().UnixNano())
-	if t.notify != nil {
-		t.notify()
+	t.mu.Lock()
+	notify := t.notify
+	t.mu.Unlock()
+	if notify != nil {
+		notify()
 	}
 }
 
-func (t *Terminal) inputLoop() {
+func (t *Terminal) inputLoop(stdin io.Writer) {
 	buf := make([]byte, 256) // keys are short; a paste gets a larger one
 	for {
 		n, err := t.emu.Read(buf)
 		if n > 0 {
-			if _, werr := t.stdin.Write(buf[:n]); werr != nil {
+			if _, werr := stdin.Write(buf[:n]); werr != nil {
 				return
 			}
 			if n == len(buf) && n < 16<<10 {
@@ -376,8 +428,11 @@ func (t *Terminal) Alive() bool { return !t.closed.Load() }
 
 // Close ends the shell.
 func (t *Terminal) Close() {
-	if t.shell != nil {
-		t.shell.Close()
+	t.mu.Lock()
+	sh := t.shell
+	t.mu.Unlock()
+	if sh != nil {
+		sh.Close()
 	}
 }
 
@@ -402,6 +457,7 @@ func (t *Terminal) SendText(s string) {
 			mod |= uv.ModAlt
 		}
 		t.CtrlLatch, t.AltLatch = false, false
+		t.notePrompt()
 		k := uv.KeyPressEvent{Code: r, Mod: mod}
 		if mod&uv.ModCtrl == 0 {
 			k.Text = string(r)
@@ -413,6 +469,7 @@ func (t *Terminal) SendText(s string) {
 	t.CtrlLatch, t.AltLatch = false, false
 	// Newlines typed from soft keyboards should act as Enter.
 	s = strings.ReplaceAll(s, "\n", "\r")
+	t.notePrompt()
 	t.emu.SendText(s)
 	t.followOutput()
 }
@@ -430,6 +487,7 @@ func (t *Terminal) SendKey(code rune, mod uv.KeyMod) {
 		mod |= uv.ModAlt
 	}
 	t.CtrlLatch, t.AltLatch = false, false
+	t.notePrompt()
 	t.emu.SendKey(uv.KeyPressEvent{Code: code, Mod: mod})
 	t.followOutput()
 }
@@ -439,6 +497,7 @@ func (t *Terminal) Paste(s string) {
 	if t.ReadOnly || s == "" {
 		return
 	}
+	t.notePrompt()
 	t.emu.Paste(s)
 	t.followOutput()
 }
@@ -1199,6 +1258,7 @@ func (t *Terminal) onKey(gtx layout.Context, e key.Event) {
 			if mods&uv.ModCtrl == 0 {
 				k.Text = string(r)
 			}
+			t.notePrompt()
 			t.emu.SendKey(k)
 			t.followOutput()
 		}

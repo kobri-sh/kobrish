@@ -37,7 +37,7 @@ func connect(t *testing.T, root string) sftpx.Remote {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sftpx.Remote{C: cl}
+	return sftpx.NewRemote(cl)
 }
 
 func write(t *testing.T, p string, data string) {

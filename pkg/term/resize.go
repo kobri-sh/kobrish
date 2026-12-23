@@ -299,9 +299,9 @@ func (t *Terminal) tellSize(cols, rows int) {
 	go func() {
 		for {
 			t.mu.Lock()
-			size := t.wantSize
+			size, sh := t.wantSize, t.shell
 			t.mu.Unlock()
-			t.shell.Resize(size[0], size[1])
+			sh.Resize(size[0], size[1])
 			t.mu.Lock()
 			if size == t.wantSize {
 				t.telling = false

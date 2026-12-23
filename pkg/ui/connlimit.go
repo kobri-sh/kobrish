@@ -49,6 +49,10 @@ func (u *UI) roomFor(h store.Host, again func()) bool {
 
 // reopen connects a dropped or failed session again because the user asked.
 func (s *Session) reopen() {
+	if s.waiting() {
+		s.giveUp()
+		return
+	}
 	if s.u.roomFor(s.Host, s.reopen) {
 		s.reconnect()
 	}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"gioui.org/io/input"
 	"image"
 	"image/color"
@@ -534,12 +535,37 @@ func (u *UI) prompt(title, label, initial, ok string, ltr bool, onOK func(string
 	}})
 }
 
+// askHostKey shows the host key question once those before it are answered:
+// several new servers may be connecting at the same time. One whose
+// connection was given up meanwhile (ctx) isn't asked.
+func (u *UI) askHostKey(ctx context.Context, req sshx.HostKeyRequest, reply chan<- bool) {
+	if u.keyAsk != nil && u.modal == Modal(u.keyAsk) {
+		u.keyWait = append(u.keyWait, func() { u.askHostKey(ctx, req, reply) })
+		return
+	}
+	if ctx.Err() != nil {
+		u.nextHostKey()
+		return
+	}
+	u.showHostKeyDialog(req, reply)
+}
+
+func (u *UI) nextHostKey() {
+	if len(u.keyWait) == 0 {
+		return
+	}
+	ask := u.keyWait[0]
+	u.keyWait = append([]func(){}, u.keyWait[1:]...)
+	ask()
+}
+
 func (u *UI) showHostKeyDialog(req sshx.HostKeyRequest, reply chan<- bool) {
 	answered := false
 	answer := func(ok bool) {
 		if !answered {
 			answered = true
 			reply <- ok
+			u.post(u.nextHostKey) // later: this dialog is still being closed
 		}
 	}
 	d := &Dialog{NoDismiss: true, Wide: true, OnDismiss: func() { answer(false) }}
@@ -584,6 +610,7 @@ func (u *UI) showHostKeyDialog(req sshx.HostKeyRequest, reply chan<- bool) {
 		{Label: i18n.T("action.cancel"), Kind: btnText, Action: func(*Dialog) bool { answer(false); return true }},
 		{Label: acceptLabel, Kind: acceptKind, Action: func(*Dialog) bool { answer(true); return true }},
 	}
+	u.keyAsk = d
 	u.openModal(d)
 }
 

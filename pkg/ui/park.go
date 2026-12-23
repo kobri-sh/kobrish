@@ -13,7 +13,7 @@ import (
 // drawing frames while the app is in the background, so a session with no
 // frames for Settings.BgCloseMin minutes is closed to save battery and
 // radio, and reconnected (back to the same folder) on the first frame after.
-// Terminals don't survive this; sessions with a running tunnel, and any
+// What runs in a terminal doesn't survive this; sessions with a running tunnel, and any
 // time a transfer is queued or running, are left alone.
 //
 // The frame goroutine is asleep then, so the watcher works from a snapshot

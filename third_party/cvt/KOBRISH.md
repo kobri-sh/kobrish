@@ -9,5 +9,7 @@ Changes, marked `kobrish` in the code:
 - `pack.go` (new), `safe_emulator.go`, fields in `screen.go` and `emulator.go`: a terminal that isn't being used can drop
   the empty cells of its screen (about 200 KiB at 80×24, 1 MiB in a large window).
 - `SafeEmulator.ReadRow` (`pack.go`): copies a line into the caller's buffer, so drawing doesn't allocate every cell.
+- `Emulator.Reopen` (`emulator.go`): a terminal goes on with a new shell after its connection was lost.
+- `SafeEmulator.Locked` (`safe_emulator.go`): reads several rows in one go.
 
 To update cvt: copy the new version here and reapply these changes.

@@ -107,8 +107,35 @@ func (d *Data) MoveCategory(id string, by int) {
 	d.Categories = list
 }
 
+// NoCategory stands for the servers without a category in Settings.FoldedCats.
+const NoCategory = "none"
+
+func foldID(id string) string { return cmp.Or(id, NoCategory) }
+
+// Folded reports whether the servers of a category ("" = those without one)
+// are hidden on this device.
+func (d *Data) Folded(id string) bool { return slices.Contains(d.Settings.FoldedCats, foldID(id)) }
+
+// Fold hides or shows the servers of categories ("" = those without one).
+func (d *Data) Fold(fold bool, ids ...string) {
+	var out []string
+	for _, id := range d.Settings.FoldedCats {
+		_, known := d.Category(id) // one deleted on another device goes too
+		if (known || id == NoCategory) && !slices.ContainsFunc(ids, func(x string) bool { return foldID(x) == id }) {
+			out = append(out, id)
+		}
+	}
+	if fold {
+		for _, id := range ids {
+			out = append(out, foldID(id))
+		}
+	}
+	d.Settings.FoldedCats = out
+}
+
 // DeleteCategory removes a category. Its servers stay, without one.
 func (d *Data) DeleteCategory(id string) {
+	d.Fold(false, id)
 	d.Categories = filter(d.Categories, func(c Category) bool { return c.ID != id })
 	for i := range d.Hosts {
 		if d.Hosts[i].Category == id {

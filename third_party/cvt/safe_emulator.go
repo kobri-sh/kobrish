@@ -23,6 +23,14 @@ func NewSafeEmulator(w, h int) *SafeEmulator {
 	}
 }
 
+// Locked runs f with the emulator locked. (kobrish)
+func (se *SafeEmulator) Locked(f func(*Emulator)) {
+	se.mu.Lock()
+	defer se.mu.Unlock()
+	se.Emulator.Unpack()
+	f(se.Emulator)
+}
+
 // Write writes data to the emulator in a concurrency-safe manner.
 func (se *SafeEmulator) Write(data []byte) (int, error) {
 	se.mu.Lock()

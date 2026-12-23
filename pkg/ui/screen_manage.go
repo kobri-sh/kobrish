@@ -22,14 +22,19 @@ import (
 
 // pageScaffold draws an app bar and a centered, scrolling column of items.
 func (u *UI) pageScaffold(gtx C, bar *appBarState, list *widget.List, title, sub string, items []layout.Widget, fabClick *widget.Clickable, actions ...barAction) D {
-	th := u.th
 	back := u.class == compact && !isRootPage(u.page)
+	return u.pageWithBar(gtx, list, items, fabClick, func(gtx C) D { return u.appBar(gtx, bar, back, title, sub, actions...) })
+}
+
+// pageWithBar is pageScaffold with a bar of its own.
+func (u *UI) pageWithBar(gtx C, list *widget.List, items []layout.Widget, fabClick *widget.Clickable, bar layout.Widget) D {
+	th := u.th
 	list.Axis = layout.Vertical
 	return layout.Stack{}.Layout(gtx,
 		layout.Stacked(func(gtx C) D {
 			gtx.Constraints.Min = gtx.Constraints.Max
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				rigid(func(gtx C) D { return u.appBar(gtx, bar, back, title, sub, actions...) }),
+				rigid(bar),
 				flexed(1, func(gtx C) D {
 					return th.List(gtx, list, len(items)+1, func(gtx C, i int) D {
 						if i == len(items) {
@@ -724,6 +729,7 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 	if f.hosts == nil {
 		f.hosts, f.marks, f.more = map[string]*hostRowW{}, map[string]*widget.Clickable{}, map[string]*widget.Clickable{}
 	}
+	u.hostSelClicks(gtx, u.chosenHosts())
 	var items []layout.Widget
 	var favHosts []store.Host
 	for _, h := range u.data.Hosts {
@@ -739,7 +745,7 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 	}
 	if len(favHosts) > 0 {
 		items = append(items, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("fav.servers"), "", nil) })
-		items = append(items, f.cats.groupItems(u, u.groupHosts(favHosts, false), false, false, func(gtx C, h store.Host) D {
+		items = append(items, f.cats.groupItems(u, u.groupHosts(favHosts, false), true, func(gtx C, h store.Host) D {
 			r, ok := f.hosts[h.ID]
 			if !ok {
 				r = &hostRowW{}
@@ -780,7 +786,16 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 			})
 		}
 	}
-	return u.pageScaffold(gtx, &f.bar, &f.list, i18n.T("nav.favorites"), "", items, nil)
+	chosen := u.chosenHosts()
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		flexed(1, func(gtx C) D {
+			if len(chosen) > 0 && u.class != expanded {
+				return u.pageWithBar(gtx, &f.list, items, nil, func(gtx C) D { return u.hostSelTop(gtx, chosen) })
+			}
+			return u.pageScaffold(gtx, &f.bar, &f.list, i18n.T("nav.favorites"), "", items, nil)
+		}),
+		rigid(func(gtx C) D { return u.hostSelBottom(gtx, chosen) }),
+	)
 }
 
 // --- transfers ----------------------------------------------------------------------------

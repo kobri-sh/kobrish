@@ -56,7 +56,6 @@ func (u *UI) copyText(gtx C, s string) {
 }
 
 func (f *filesScreen) Layout(gtx C, u *UI) D {
-	th := u.th
 	s := u.active
 	if f.pickHost.Clicked(gtx) {
 		u.pickHost(i18n.T("files.connectto"), func(h storeHost) { u.connect(h, nil) })
@@ -78,6 +77,49 @@ func (f *filesScreen) Layout(gtx C, u *UI) D {
 			flexed(1, func(gtx C) D { return u.filesPlaceholder(gtx, f, s) }),
 		)
 	}
+	if !s.connected() || s.waiting() {
+		// The list stays, to read and to come back to.
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			flexed(1, func(gtx C) D { return f.layoutPanes(gtx, u, s) }),
+			rigid(func(gtx C) D { return f.lostBar(gtx, u, s) }),
+		)
+	}
+	return f.layoutPanes(gtx, u, s)
+}
+
+// lostBar says under the files that the connection was lost.
+func (f *filesScreen) lostBar(gtx C, u *UI, s *Session) D {
+	th := u.th
+	return th.Inset(6, 16, 10, 16).Layout(gtx, func(gtx C) D {
+		return card(gtx, th, func(gtx C) D {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return th.Inset(6, 8, 6, 16).Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min.Y = gtx.Dp(44)
+				return th.Row(gtx, layout.Middle,
+					flexed(1, func(gtx C) D { return th.Wrap(gtx, 14, terminalNote(s), th.P.Text) }),
+					spacerW(8),
+					rigid(func(gtx C) D {
+						if s.State != sFailed || !u.canEdit(s) {
+							return D{}
+						}
+						gtx.Constraints.Min.Y = 0
+						return tipButton(gtx, th, &f.edit, icEdit, 24, 44, th.P.TextSec, i18n.T("action.edit"))
+					}),
+					rigid(func(gtx C) D {
+						if s.State == sConnecting {
+							return D{}
+						}
+						gtx.Constraints.Min.Y = 0
+						return button(gtx, th, &f.retry, btnText, icRefresh, i18n.T("action.retry"))
+					}),
+				)
+			})
+		})
+	})
+}
+
+func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
+	th := u.th
 	b := s.Remote
 	if u.class == expanded {
 		return u.layoutDualPane(gtx, f, s)
@@ -722,24 +764,27 @@ func (b *Browser) selActions() []selAction {
 // selectionBar replaces the app bar while items are selected. It has the same
 // height, so the list stays where it is.
 func (u *UI) selectionBar(gtx C, b *Browser) D {
-	th := u.th
+	return selCountBar(gtx, u.th, &b.closeSel, &b.selAllBtn, &b.moreBtn, len(b.selected), b.allSelected())
+}
+
+func selCountBar(gtx C, th *Theme, closeSel, selAll, more *widget.Clickable, n int, allOn bool) D {
 	fill(gtx, image.Rect(0, 0, gtx.Constraints.Max.X, gtx.Dp(8+56+4)), mix(th.P.Bg, th.P.Primary, 0.06))
 	return th.Inset(8, 6, 4, 6).Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.Y = gtx.Dp(56)
 		all := th.P.Text
-		if b.allSelected() {
+		if allOn {
 			all = th.P.Primary
 		}
 		return th.Row(gtx, layout.Middle,
-			rigid(func(gtx C) D { return iconButton(gtx, th, &b.closeSel, icClose, th.P.Text) }),
+			rigid(func(gtx C) D { return iconButton(gtx, th, closeSel, icClose, th.P.Text) }),
 			spacerW(6),
 			flexed(1, func(gtx C) D {
 				return Fill(gtx, func(gtx C) D {
-					return th.Text(gtx, 19, i18n.F("files.selected", len(b.selected)), th.P.Text, true)
+					return th.Text(gtx, 19, i18n.F("files.selected", n), th.P.Text, true)
 				})
 			}),
-			rigid(func(gtx C) D { return iconButton(gtx, th, &b.selAllBtn, icSelectAll, all) }),
-			rigid(func(gtx C) D { return iconButton(gtx, th, &b.moreBtn, icMore, th.P.Text) }),
+			rigid(func(gtx C) D { return iconButton(gtx, th, selAll, icSelectAll, all) }),
+			rigid(func(gtx C) D { return iconButton(gtx, th, more, icMore, th.P.Text) }),
 		)
 	})
 }
@@ -747,7 +792,10 @@ func (u *UI) selectionBar(gtx C, b *Browser) D {
 // selectionActions is the bar at the bottom while files are selected, in the
 // place of the tabs. low (a phone on its side) puts icon and label in a line.
 func (u *UI) selectionActions(gtx C, b *Browser, low bool) D {
-	th := u.th
+	return selActionRow(gtx, u.th, b.selActions(), low)
+}
+
+func selActionRow(gtx C, th *Theme, actions []selAction, low bool) D {
 	h := gtx.Dp(68)
 	if low {
 		h = gtx.Dp(48)
@@ -757,7 +805,7 @@ func (u *UI) selectionActions(gtx C, b *Browser, low bool) D {
 		rigid(func(gtx C) D {
 			fill(gtx, image.Rect(0, 0, gtx.Constraints.Max.X, h), th.P.Surface)
 			var row []layout.FlexChild
-			for _, a := range b.selActions() {
+			for _, a := range actions {
 				c := th.P.Text
 				if a.danger {
 					c = th.P.Danger
@@ -781,9 +829,12 @@ func (u *UI) selectionActions(gtx C, b *Browser, low bool) D {
 	)
 }
 
-// phoneSelecting reports whether the phone or tablet file page shows a
-// selection, with its own bar at the bottom.
+// phoneSelecting reports whether a phone or tablet page of files or servers
+// shows a selection, with its own bar at the bottom.
 func (u *UI) phoneSelecting() bool {
+	if u.class != expanded && u.selectingHosts() {
+		return true
+	}
 	return u.page == PageFiles && u.class != expanded && u.active != nil && u.active.Remote != nil && u.phonePane().selecting()
 }
 

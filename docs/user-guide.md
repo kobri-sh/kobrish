@@ -98,13 +98,36 @@ Each server card has a menu with:
 - **Edit**, **Duplicate** (a copy to change, handy for similar servers) and **Delete**
 - **Add to favorites**
 - **Move to category**: puts the server in a group, moves it to another, or back to **General**
+- **Select**: starts a selection with this server
+
+A dot beside a server's name shows its connection: green is connected.
+
+### Several servers at once
+
+On the **Servers** tab and in **Favorites**, hold a server to select it, then tap the others. On a computer, Ctrl+click
+adds one server and Shift+click everything up to it. Then you can:
+
+- **Connect** or **Disconnect** all of them. Connecting opens no terminals. On phones without Pro, up to 5 servers are
+  connected at once
+- **Delete** them. KobriSH shows their names and asks first. If you use sync, your other devices delete them too
+- from the menu, add them to your favorites, remove them, or move them to a category
+
+**Select All** takes every server on the page, also in categories whose servers are hidden. Back, or Esc on a computer, ends the selection.
 
 ### Categories
 
 On the **Servers** tab, **New category** makes a group with any name you like: clients, work, home. Put a server in
-one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to fold it; its menu renames it, moves it up or down or
-deletes it. Deleting a category never deletes its servers. **Favorites** shows the same groups, and sync carries them
-to your other devices. On phones, categories are part of [KobriSH Pro](#on-phones-kobrish-pro).
+one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to hide or show its servers, or **Hide all servers** above the list for all of them;
+KobriSH remembers it on each device. Deleting a category never deletes its servers.
+
+A category's menu has:
+
+- **Connect all**: connects to every server in it, without opening terminals. The category then shows how many are connected
+- **Select its servers**: starts a selection with all of them
+- **Add servers**: moves several servers into it at once
+- **Rename**, **Move up**, **Move down** and **Delete**
+
+**Favorites** shows the same groups with the same menu, and sync carries them to your other devices. On phones, categories are part of [KobriSH Pro](#on-phones-kobrish-pro).
 
 ![The Servers tab with two categories](guide/en-05b-categories.png)
 
@@ -441,5 +464,13 @@ make room: it asks which one to disconnect.
 | The other device chose another option | One device must use **Add a device over Wi-Fi** (the one that already syncs) and the other **Join a nearby device over Wi-Fi**. A device that already syncs can't join another sync: turn its sync off first. |
 | The other device couldn't be verified | It isn't part of this sync. Pair it with **Add a device over Wi-Fi** first. |
 
-If the connection drops, KobriSH reconnects by itself (three tries) and comes back to the same folder, with
-new terminals in the same folders. If it gives up, press **Retry**.
+If the connection drops, the files, terminals and an open editor stay on the screen while KobriSH reconnects by
+itself, for as long as it takes. **Retry** tries at once.
+
+- On a computer, a server that doesn't answer (a VPN that went down, for example) isn't given up at once. If the network
+  returns soon with the same address, what was running in the terminals usually goes on as if nothing had happened.
+- Otherwise each terminal keeps its output and goes on with a new shell in the same folder. A command that only shows
+  something, such as `tail -f`, `journalctl -f`, `docker logs -f` or `htop`, runs again by itself. Any other command is typed
+  for you and waits for **Enter**, so nothing is changed twice by accident. The command is only kept in memory.
+- The last command can be told with bash 5.1 or later, zsh and other shells that mark their prompt. With an older shell, or for
+  what was typed inside another program (`ssh`, `mysql`), start it again yourself.

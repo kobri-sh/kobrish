@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"path"
+	"slices"
 	"time"
 
 	"gioui.org/layout"
@@ -39,6 +40,10 @@ func aboutVersion() string {
 }
 
 func (u *UI) layoutPage(gtx C, p Page) D {
+	if u.hostSel.page != p || !u.hostsSelectable() { // a selection ends with its page
+		u.hostSel.clear()
+		u.hostSel.page = p
+	}
 	switch p {
 	case PageFiles:
 		return u.files.Layout(gtx, u)
@@ -173,6 +178,7 @@ type homeScreen struct {
 
 type hostRowW struct {
 	click, more, term widget.Clickable
+	held              bool // pressed long enough to select; its release is no click
 }
 
 func (h *homeScreen) hostRow(id string) *hostRowW {
@@ -221,13 +227,18 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 		}
 	}
 
+	u.hostSelClicks(gtx, u.chosenHosts())
 	items := h.items(u)
+	chosen := u.chosenHosts()
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				rigid(func(gtx C) D {
 					if u.class == expanded {
 						return D{}
+					}
+					if len(chosen) > 0 {
+						return u.hostSelTop(gtx, chosen)
 					}
 					return u.appBar(gtx, &h.bar, false, i18n.T("app.name"), "",
 						barAction{&h.searchBtn, icSearch}, barAction{&h.setBtn, icSettings})
@@ -242,10 +253,14 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 						})
 					})
 				}),
+				rigid(func(gtx C) D { return u.hostSelBottom(gtx, chosen) }),
 			)
 		}),
 		layout.Stacked(func(gtx C) D { return D{Size: gtx.Constraints.Max} }),
 		layout.Expanded(func(gtx C) D {
+			if len(chosen) > 0 {
+				return D{}
+			}
 			return th.Corner().Layout(gtx, func(gtx C) D {
 				return layout.UniformInset(20).Layout(gtx, func(gtx C) D { return fab(gtx, th, &h.fab, icAdd) })
 			})
@@ -404,7 +419,7 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 			return emptyState(gtx, th, icSearch, i18n.T("hosts.nomatch"), "", nil, "")
 		})
 	}
-	out = append(out, h.cats.groupItems(u, groups, true, !searching, func(gtx C, host store.Host) D {
+	out = append(out, h.cats.groupItems(u, groups, !searching, func(gtx C, host store.Host) D {
 		return u.hostCard(gtx, h.hostRow(host.ID), host)
 	})...)
 	if !searching {
@@ -413,27 +428,32 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 	return append(out, func(gtx C) D { return layout.Spacer{Height: 96}.Layout(gtx) })
 }
 
-// hostCard is a saved server row: tap connects and opens files.
+// hostCard is a saved server row: tap connects and opens files, or selects
+// while a selection is on.
 func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 	th := u.th
-	if r.click.Clicked(gtx) {
-		u.browse(host, "")
-	}
+	u.hostRowClicks(gtx, r, host)
 	if r.term.Clicked(gtx) {
 		u.connect(host, func(s *Session) { s.showShell("") })
 	}
 	if r.more.Clicked(gtx) {
 		u.hostMenu(host)
 	}
+	selecting := u.selectingHosts()
+	on := selecting && u.hostChosen(host)
 	return pressable(gtx, th, &r.click, 16, func(gtx C) D {
 		return card(gtx, th, func(gtx C) D {
 			return th.Inset(12, 4, 12, 14).Layout(gtx, func(gtx C) D {
 				return th.Row(gtx, layout.Middle,
 					rigid(func(gtx C) D {
 						s := gtx.Dp(40)
-						fillRRect(gtx, image.Rect(0, 0, s, s), gtx.Dp(12), th.P.PrimarySoft)
+						ic, bg, fg := Icon(icServer), th.P.PrimarySoft, th.P.Primary
+						if on {
+							ic, bg, fg = icCheck, th.P.Primary, th.P.OnPrimary
+						}
+						fillRRect(gtx, image.Rect(0, 0, s, s), gtx.Dp(12), bg)
 						gtx.Constraints = layout.Exact(image.Pt(s, s))
-						return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, icServer, 22, th.P.Primary) })
+						return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, ic, 22, fg) })
 					}),
 					spacerW(12),
 					flexed(1, func(gtx C) D {
@@ -446,6 +466,13 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 											return D{}
 										}
 										return th.Inset(0, 0, 0, 6).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icStar, 16, th.P.TileFav[2]) })
+									}),
+									rigid(func(gtx C) D {
+										i := slices.IndexFunc(u.sessions, func(s *Session) bool { return s.Host.ID == host.ID })
+										if i < 0 {
+											return D{}
+										}
+										return th.Inset(0, 2, 0, 8).Layout(gtx, func(gtx C) D { return dot(gtx, sessColor(th, u.sessions[i]), 9) })
 									}),
 								)
 							}),
@@ -460,9 +487,16 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 						)
 					}),
 					rigid(func(gtx C) D {
-						return tipButton(gtx, th, &r.term, icTerminal, 24, 44, th.P.TextSec, i18n.T("tip.terminal"))
+						if selecting { // the same room, so that nothing moves
+							return D{Size: image.Pt(2*gtx.Dp(44), gtx.Dp(44))}
+						}
+						return th.Row(gtx, layout.Middle,
+							rigid(func(gtx C) D {
+								return tipButton(gtx, th, &r.term, icTerminal, 24, 44, th.P.TextSec, i18n.T("tip.terminal"))
+							}),
+							rigid(func(gtx C) D { return tipButton(gtx, th, &r.more, icMore, 24, 44, th.P.TextSec, i18n.T("tip.more")) }),
+						)
 					}),
-					rigid(func(gtx C) D { return tipButton(gtx, th, &r.more, icMore, 24, 44, th.P.TextSec, i18n.T("tip.more")) }),
 				)
 			})
 		})
@@ -486,6 +520,12 @@ func (u *UI) hostMenu(host store.Host) {
 	if u.proFeatures() {
 		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
 			u.pickCategory(host.Title(), host.Category, func(id string) { u.setCategory(host.ID, id) })
+		}})
+	}
+	if u.hostsSelectable() {
+		m.Items = append(m.Items, MenuItem{Icon: icCheck, Label: i18n.T("hosts.select"), Action: func() {
+			u.hostSel.set(true, host.ID)
+			u.hostSel.anchor = host.ID
 		}})
 	}
 	m.Items = append(m.Items,

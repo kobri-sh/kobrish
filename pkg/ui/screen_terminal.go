@@ -155,8 +155,12 @@ func (ts *terminalScreen) Layout(gtx C, u *UI) D {
 // terminalNote is what the page says when s has no terminal to show.
 func terminalNote(s *Session) string {
 	switch {
+	case s != nil && s.waiting():
+		return i18n.F("conn.silent", s.Host.Title())
 	case s == nil || s.connected():
 		return i18n.T("term.none")
+	case s.retrying:
+		return i18n.F("conn.lost", s.Host.Title())
 	case s.State == sConnecting:
 		return i18n.F("conn.connectingto", s.Host.Title())
 	case s.State == sFailed && s.Err != "":
@@ -168,7 +172,7 @@ func terminalNote(s *Session) string {
 // lostBar is shown under a terminal whose connection was lost: its output can
 // still be read, and it starts again when the server is back.
 func (ts *terminalScreen) lostBar(gtx C, u *UI, s *Session) D {
-	if s.connected() {
+	if s.connected() && !s.waiting() {
 		return D{}
 	}
 	th, p := u.th, u.th.P
@@ -241,7 +245,7 @@ func (u *UI) layoutTerm(gtx C, t *term.Terminal) D {
 	t.OnAction = func(a term.Action, arg string) bool { return u.termAction(s, t, a, arg) }
 	dims := t.Layout(gtx, u.termStyle())
 	u.termScr.layoutFind(gtx, u, t)
-	if !t.Alive() && (s == nil || s.connected()) { // a lost connection has its own bar
+	if !t.Alive() && (s == nil || s.connected() && s.reviving == 0) { // a lost connection has its own bar
 		// Overlay a hint once the remote shell exited.
 		th := u.th
 		layout.S.Layout(gtx, func(gtx C) D {

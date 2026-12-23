@@ -330,6 +330,7 @@ func (d *Data) shared() *Data {
 	st := &s.Settings
 	st.DownloadDir, st.TermDock, st.FolderCounts = "", "", ""
 	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin = 0, 0, 0
+	st.FoldedCats = nil
 	return s
 }
 
@@ -357,6 +358,7 @@ func (d *Data) applyShared(m *Data) {
 	s := m.Settings
 	s.DownloadDir, s.TermDock, s.FolderCounts = keep.DownloadDir, keep.TermDock, keep.FolderCounts
 	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin
+	s.FoldedCats = keep.FoldedCats
 	d.Settings = s
 	d.extra = m.extra
 	d.normalize()

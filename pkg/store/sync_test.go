@@ -148,6 +148,7 @@ func TestSyncTwoDevices(t *testing.T) {
 	b.PutHost(Host{Name: "db", Addr: "db.example", User: "demo"})
 	b.ToggleBookmark(bweb.ID, "/srv", "srv")
 	b.Settings.DownloadDir = "/sdcard/Download"
+	b.Settings.FoldedCats = []string{NoCategory}
 	b.Settings.TermFontSize = 12
 	join, err := JoinSyncConfig(bweb.ID, "", a.Sync.Code())
 	if err != nil {
@@ -167,7 +168,7 @@ func TestSyncTwoDevices(t *testing.T) {
 	if bm := b.Bookmarks; len(bm) != 1 || bm[0].HostID != web.ID {
 		t.Fatalf("bookmark %+v", bm)
 	}
-	if b.Settings.TermFontSize != 17 || b.Settings.DownloadDir != "/sdcard/Download" {
+	if b.Settings.TermFontSize != 17 || b.Settings.DownloadDir != "/sdcard/Download" || !b.Folded("") {
 		t.Fatalf("settings %+v", b.Settings)
 	}
 	if h, _ := b.Host(web.ID); h.KeyID != k.ID {

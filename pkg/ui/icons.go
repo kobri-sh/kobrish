@@ -92,6 +92,8 @@ var (
 	icCloud          = mustIcon(icons.FileCloud)
 	icOpenNew        = mustIcon(icons.ActionOpenInNew)
 	icExpand         = mustIcon(icons.NavigationExpandMore)
+	icFoldAll        = mustIcon(icons.NavigationUnfoldLess)
+	icUnfoldAll      = mustIcon(icons.NavigationUnfoldMore)
 	icFilter         = mustIcon(icons.ContentFilterList)
 	icSecurity       = mustIcon(icons.HardwareSecurity)
 	icExit           = mustIcon(icons.ActionExitToApp)
