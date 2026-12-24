@@ -513,7 +513,7 @@ func (u *UI) hostMenu(host store.Host) {
 	m := &Menu{Title: host.Title(), Subtitle: host.Label(), Items: []MenuItem{
 		{Icon: icFolderOpen, Label: i18n.T("hosts.browse"), Action: func() { u.browse(host, "") }},
 		{Icon: icTerminal, Label: i18n.T("hosts.terminal"), Action: func() { u.connect(host, func(s *Session) { s.showShell("") }) }},
-		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.connect(host, u.openServices) }},
+		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.hostServices(host) }},
 		{Icon: icEdit, Label: i18n.T("action.edit"), Action: func() { u.editHost(host) }},
 		{Icon: icCopy, Label: i18n.T("hosts.duplicate"), Action: func() {
 			c := host

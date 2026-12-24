@@ -17,6 +17,7 @@ import (
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/sshx"
+	"github.com/kobri-sh/kobrish/pkg/store"
 	"github.com/kobri-sh/kobrish/pkg/systemd"
 )
 
@@ -51,6 +52,16 @@ type servicesScreen struct {
 
 	start, stop, restart             widget.Clickable
 	logRefresh, logRoot, copy, follo widget.Clickable
+}
+
+// hostServices is openServices for a server that may not be connected yet:
+// without Pro it says so before connecting and asking for a password.
+func (u *UI) hostServices(h store.Host) {
+	if !u.proFeatures() {
+		u.proMenu()
+		return
+	}
+	u.connect(h, u.openServices)
 }
 
 // openServices shows the services of s, or offers Pro.

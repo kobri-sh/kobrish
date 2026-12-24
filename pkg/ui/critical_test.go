@@ -259,6 +259,12 @@ func TestServices(t *testing.T) {
 	if _, ok := u.modal.(*Menu); !ok || u.page == PageServices {
 		t.Fatal("free on a phone")
 	}
+	// Said before connecting: no password is asked for something that isn't there.
+	n := len(u.sessions)
+	u.hostServices(store.Host{ID: "other", Name: "other", Addr: "127.0.0.1", Port: 1, User: "u"})
+	if m, ok := u.modal.(*Menu); !ok || m.Title != i18n.T("pro.title") || len(u.sessions) != n {
+		t.Fatalf("connected first: %d sessions, %#v", len(u.sessions), u.modal)
+	}
 	u.modal, bought = nil, true
 	u.openServices(s)
 	wait("list", func() bool { return sc.loaded })
