@@ -17,12 +17,14 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/kobri-sh/kobrish/pkg/sshx"
 	"github.com/kobri-sh/kobrish/pkg/store"
 	"github.com/kobri-sh/kobrish/pkg/term"
 )
 
 // TestClientLoad measures the app's side alone, unlike TestHundredSessions,
-// whose figures include the server. It opens LOAD_N (1000) sessions with a
+// whose figures include the server. On Android run it with the app's
+// GODEBUG=madvdontneed=1, or RSS doesn't go down. It opens LOAD_N (1000) sessions with a
 // shell each to a test server in another process:
 //
 //	SSHTEST_SERVE=10m go test ./pkg/sshx/sshtest -run TestServe -v -timeout 0
@@ -142,6 +144,25 @@ func TestClientLoad(t *testing.T) {
 	time.Sleep(20 * time.Second)
 	t.Logf("idle for 20 s: CPU %v", (cpuTime() - cpu).Round(time.Millisecond))
 
+	// The network goes away for all of them at once.
+	old := map[*Session]*sshx.Conn{}
+	for _, s := range ss {
+		old[s] = s.Conn
+	}
+	start, cpu = time.Now(), cpuTime()
+	for _, c := range old {
+		go c.Close()
+	}
+	all("back", ss, func(s *Session) bool {
+		return s.Conn != old[s] && s.connected() && s.reviving == 0 && s.Terms[0].t.Alive()
+	})
+	t.Logf("all dropped and back in %v, CPU %v", time.Since(start).Round(time.Millisecond), (cpuTime() - cpu).Round(time.Millisecond))
+	old = nil
+	report("back")
+	time.Sleep(rest + 2*time.Second)
+	u.drain()
+	report("at rest again")
+
 	u.Shutdown()
 	ss = nil
 	pump(t, u, 10*time.Second, func() bool { return runtime.NumGoroutine() < 20 })
@@ -149,5 +170,8 @@ func TestClientLoad(t *testing.T) {
 	report("closed")
 	if g := runtime.NumGoroutine(); g >= 20 {
 		t.Errorf("%d goroutines left", g)
+		var b strings.Builder
+		pprof.Lookup("goroutine").WriteTo(&b, 1)
+		t.Log(b.String()[:min(b.Len(), 6000)])
 	}
 }
