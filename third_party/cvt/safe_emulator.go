@@ -39,6 +39,12 @@ func (se *SafeEmulator) Write(data []byte) (int, error) {
 	return se.Emulator.Write(data)
 }
 
+// WriteString is Write for a string. (kobrish: the Emulator's own would skip the
+// lock and write to a packed screen.)
+func (se *SafeEmulator) WriteString(s string) (int, error) {
+	return se.Write([]byte(s))
+}
+
 // Read reads data from the emulator in a concurrency-safe manner.
 func (se *SafeEmulator) Read(p []byte) (int, error) {
 	return se.Emulator.Read(p)

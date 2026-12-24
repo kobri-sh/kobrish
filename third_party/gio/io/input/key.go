@@ -167,7 +167,14 @@ func (q *keyQueue) MoveFocus(handlers map[event.Tag]*handler, state keyState, di
 	}
 	order := 0
 	if state.focus != nil {
-		order = handlers[state.focus].key.dirOrder
+		// kobrish: a move that waited for a frame may find that the focus went
+		// to something not drawn yet, or that what had it is gone. There is no
+		// next one then.
+		h, ok := handlers[state.focus]
+		if !ok || !h.key.visible || h.key.dirOrder >= len(q.dirOrder) {
+			return state, nil
+		}
+		order = h.key.dirOrder
 	}
 	focus := q.dirOrder[order]
 	switch dir {

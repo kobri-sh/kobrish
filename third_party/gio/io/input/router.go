@@ -383,6 +383,8 @@ func (q *Router) Frame(frame *op.Ops) {
 		}
 	}
 	q.executeCommands()
+	// kobrish: a focusMove among the remaining events needs the new order.
+	q.key.queue.updateFocusLayout(q.handlers)
 	q.Queue(remaining...)
 	st := q.lastState()
 	pst, evts := q.pointer.queue.Frame(q.handlers, st.pointerState)

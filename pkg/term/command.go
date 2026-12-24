@@ -39,6 +39,9 @@ var userAtHost = regexp.MustCompile(`[\w.-]+@[\w.-]+`)
 // and in the window title "user@host: ~/x" (Fedora has no space).
 var promptDir = regexp.MustCompile(`[\w.-]+@[\w.-]+: ?([~/][^$#%>]*?) ?[$#%>]? ?$`)
 
+// anyPrompt is such a prompt at the start of a line that a command follows.
+var anyPrompt = regexp.MustCompile(`^\[?[\w.-]+@[\w.-]+[: ][^$#%>]*[$#%>] `)
+
 // opensShell reports whether the command starts another shell or a program with
 // a prompt, going by its name.
 func opensShell(cmd string) bool {
@@ -87,11 +90,31 @@ func (c *cmdTrack) enter(prompt string, side bool) {
 	}
 }
 
+// ahead finds the prompt in line when the command was typed before it was shown,
+// while the last one still ran: it is the same as before, or that of the same
+// user on the same server in another folder.
+func (c *cmdTrack) ahead(line string) {
+	if c.prompt == "" || opensShell(c.last) {
+		return
+	}
+	if at := userAtHost.FindString(c.prompt); !strings.HasPrefix(line, c.prompt) && at != "" {
+		p := anyPrompt.FindString(line)
+		if userAtHost.FindString(p) != at {
+			return
+		}
+		c.prompt = p
+	}
+	c.known = true
+}
+
 // start notes the command on line, which has just been accepted.
 func (c *cmdTrack) start(line string, dir func(prompt string) string) {
 	c.atPrompt = false
 	if c.nested {
 		return
+	}
+	if !c.known && !c.unsure {
+		c.ahead(line)
 	}
 	c.last, c.running, c.base = "", true, c.prompt
 	c.dir = dir(c.prompt)

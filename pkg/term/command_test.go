@@ -35,6 +35,8 @@ func TestLeftOff(t *testing.T) {
 	const on, off = "\x1b[?2004h", "\x1b[?2004l"
 	bash := func(prompt, cmd string) []string { return []string{on + prompt, cmd, "\r\n" + off + "\r"} }
 	zsh := func(prompt, cmd string) []string { return []string{on + prompt, cmd, off + "\r\r\n"} }
+	// Typed while the last command still ran: the prompt and all of it at once.
+	ahead := func(prompt, cmd string) []string { return []string{on + prompt + cmd + "\r\n" + off + "\r"} }
 	const p = "me@web:~/logs$ "
 	long := "tail -f /var/log/" + strings.Repeat("long/", 20) + "x"
 	cat := func(parts ...[]string) (out []string) {
@@ -68,6 +70,10 @@ func TestLeftOff(t *testing.T) {
 		{"no marks", []string{p, "tail -f x", "\r\n"}, "", ""},
 		{"title", cat([]string{"\x1b]0;me@web: /opt/app\a"}, bash("me@web$ ", "./run")), "./run", "/opt/app"},
 		{"cut-off folder", bash("me@web:~/.../x$ ", "./run"), "./run", ""},
+		{"typed ahead", cat(bash(p, "clear"), ahead(p, "tail -f x")), "tail -f x", "~/logs"},
+		{"typed ahead of cd", cat(bash(p, "cd /srv"), ahead("me@web:/srv$ ", "tail -f x")), "tail -f x", "/srv"},
+		{"typed ahead, ssh", cat(bash(p, "ssh db"), ahead("me@db:~$ ", "tail -f x")), "", "~/logs"},
+		{"typed ahead, su", cat(bash(p, "make"), ahead("root@web:~# ", "tail -f x")), "", "~/logs"},
 	} {
 		r, w := io.Pipe()
 		tm := New(r, io.Discard, nil, nil, 100)

@@ -11,6 +11,8 @@ A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, us
   tab character.
 - `app/window.go`, `io/input/router.go` (`WantsKey`, `focusMove`, with tests): Tab pressed before the previous letter was
   drawn moves the focus too. Before, it was dropped, and the next word went into the same field.
+- `io/input/key.go` (`MoveFocus`), `io/input/router.go` (`Frame`), with tests: such a waiting Tab is dropped when what had
+  the focus is gone or not drawn yet. Before, the app closed.
 - `app/os_x11.go`: one wheel step scrolls 100 px, as on Wayland and Windows, instead of 20.
 - `app/os_android.go`, `app/GioView.java`: hardware keyboards on Android report Ctrl/Alt/Shift, Ctrl and Alt
   combinations, Esc, Home, End, Page Up/Down and F1-F12. Before, Ctrl+C did nothing and Esc went back.
@@ -19,6 +21,8 @@ A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, us
 - `app/os_android.go` (`onConfigurationChanged`): sends a `ConfigEvent`, so the app can look at dark mode again.
 - `app/os_android.go` (`onFocusChange`): the `ConfigEvent` is delivered at once. Before, the app learned that it was in
   front again (after a permission dialog, for example) only with the next touch.
+- `app/os_android.go` (`windowOf`, `callVoidMethod`): calls from the keyboard after Android destroyed the activity, and calls
+  to a view that is gone, do nothing. Before, the app closed (leaving it while the keyboard was open was enough).
 - `text/gotext.go` (`Shape`): a glyph's horizontal offset is added, not subtracted. Before, Arabic letters such as
   ر before ع were drawn too far left, with a gap inside the word.
 

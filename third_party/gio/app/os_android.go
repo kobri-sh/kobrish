@@ -521,22 +521,45 @@ func Java_org_gioui_GioView_onCreateView(env *C.JNIEnv, class C.jclass, view C.j
 	return C.jlong(w.handle)
 }
 
+// windowOf returns the window behind a view's handle, or nil when the view is
+// gone.
+//
+// kobrish: Android still calls the input connection of a view after its
+// activity was destroyed (the keyboard finishes its text). The handle is 0 then,
+// and looking it up made the app close.
+func windowOf(handle C.jlong) *window {
+	if handle == 0 {
+		return nil
+	}
+	w, _ := cgo.Handle(handle).Value().(*window)
+	return w
+}
+
 //export Java_org_gioui_GioView_onDestroyView
 func Java_org_gioui_GioView_onDestroyView(env *C.JNIEnv, class C.jclass, handle C.jlong) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	w.detach(env)
 }
 
 //export Java_org_gioui_GioView_onStopView
 func Java_org_gioui_GioView_onStopView(env *C.JNIEnv, class C.jclass, handle C.jlong) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	w.started = false
 	w.visible = false
 }
 
 //export Java_org_gioui_GioView_onStartView
 func Java_org_gioui_GioView_onStartView(env *C.JNIEnv, class C.jclass, handle C.jlong) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	w.started = true
 	if w.win != nil {
 		w.setVisible(env)
@@ -545,14 +568,20 @@ func Java_org_gioui_GioView_onStartView(env *C.JNIEnv, class C.jclass, handle C.
 
 //export Java_org_gioui_GioView_onSurfaceDestroyed
 func Java_org_gioui_GioView_onSurfaceDestroyed(env *C.JNIEnv, class C.jclass, handle C.jlong) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	w.win = nil
 	w.visible = false
 }
 
 //export Java_org_gioui_GioView_onSurfaceChanged
 func Java_org_gioui_GioView_onSurfaceChanged(env *C.JNIEnv, class C.jclass, handle C.jlong, surf C.jobject) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	w.win = C.ANativeWindow_fromSurface(env, surf)
 	if w.started {
 		w.setVisible(env)
@@ -567,7 +596,10 @@ func Java_org_gioui_GioView_onLowMemory(env *C.JNIEnv, class C.jclass) {
 
 //export Java_org_gioui_GioView_onConfigurationChanged
 func Java_org_gioui_GioView_onConfigurationChanged(env *C.JNIEnv, class C.jclass, view C.jlong) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	w.loadConfig(env, class)
 	w.processEvent(ConfigEvent{Config: w.config}) // kobrish: dark mode may have changed
 	w.draw(env, true)
@@ -575,8 +607,8 @@ func Java_org_gioui_GioView_onConfigurationChanged(env *C.JNIEnv, class C.jclass
 
 //export Java_org_gioui_GioView_onFrameCallback
 func Java_org_gioui_GioView_onFrameCallback(env *C.JNIEnv, class C.jclass, view C.jlong) {
-	w, exist := cgo.Handle(view).Value().(*window)
-	if !exist {
+	w := windowOf(view)
+	if w == nil {
 		return
 	}
 	w.draw(env, false)
@@ -584,7 +616,10 @@ func Java_org_gioui_GioView_onFrameCallback(env *C.JNIEnv, class C.jclass, view 
 
 //export Java_org_gioui_GioView_onBack
 func Java_org_gioui_GioView_onBack(env *C.JNIEnv, class C.jclass, view C.jlong) C.jboolean {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return C.JNI_FALSE
+	}
 	if w.processEvent(key.Event{Name: key.NameBack}) {
 		return C.JNI_TRUE
 	}
@@ -593,7 +628,10 @@ func Java_org_gioui_GioView_onBack(env *C.JNIEnv, class C.jclass, view C.jlong) 
 
 //export Java_org_gioui_GioView_onFocusChange
 func Java_org_gioui_GioView_onFocusChange(env *C.JNIEnv, class C.jclass, view C.jlong, focus C.jboolean) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	w.config.Focused = focus == C.JNI_TRUE
 	w.processEvent(ConfigEvent{Config: w.config})
 	// kobrish: a ConfigEvent alone isn't delivered before the next input or
@@ -603,7 +641,10 @@ func Java_org_gioui_GioView_onFocusChange(env *C.JNIEnv, class C.jclass, view C.
 
 //export Java_org_gioui_GioView_onWindowInsets
 func Java_org_gioui_GioView_onWindowInsets(env *C.JNIEnv, class C.jclass, view C.jlong, top, right, bottom, left C.jint) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	w.insets = pixelInsets{
 		top:    int(top),
 		bottom: int(bottom),
@@ -615,7 +656,10 @@ func Java_org_gioui_GioView_onWindowInsets(env *C.JNIEnv, class C.jclass, view C
 
 //export Java_org_gioui_GioView_initializeAccessibilityNodeInfo
 func Java_org_gioui_GioView_initializeAccessibilityNodeInfo(env *C.JNIEnv, class C.jclass, view C.jlong, virtID, screenX, screenY C.jint, info C.jobject) C.jobject {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return info
+	}
 	semID := w.semIDFor(virtID)
 	sem, found := w.callbacks.LookupSemantic(semID)
 	if found {
@@ -629,7 +673,10 @@ func Java_org_gioui_GioView_initializeAccessibilityNodeInfo(env *C.JNIEnv, class
 
 //export Java_org_gioui_GioView_onTouchExploration
 func Java_org_gioui_GioView_onTouchExploration(env *C.JNIEnv, class C.jclass, view C.jlong, x, y C.jfloat) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	semID, _ := w.callbacks.SemanticAt(f32.Pt(float32(x), float32(y)))
 	if w.semantic.hoverID == semID {
 		return
@@ -646,7 +693,10 @@ func Java_org_gioui_GioView_onTouchExploration(env *C.JNIEnv, class C.jclass, vi
 
 //export Java_org_gioui_GioView_onExitTouchExploration
 func Java_org_gioui_GioView_onExitTouchExploration(env *C.JNIEnv, class C.jclass, view C.jlong) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	if w.semantic.hoverID != 0 {
 		callVoidMethod(env, w.view, gioView.sendA11yEvent, TYPE_VIEW_HOVER_EXIT, jvalue(w.virtualIDFor(w.semantic.hoverID)))
 		w.semantic.hoverID = 0
@@ -655,7 +705,10 @@ func Java_org_gioui_GioView_onExitTouchExploration(env *C.JNIEnv, class C.jclass
 
 //export Java_org_gioui_GioView_onA11yFocus
 func Java_org_gioui_GioView_onA11yFocus(env *C.JNIEnv, class C.jclass, view C.jlong, virtID C.jint) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	if semID := w.semIDFor(virtID); semID != w.semantic.focusID {
 		w.semantic.focusID = semID
 		// Android needs invalidate to refresh the TalkBack focus indicator.
@@ -665,7 +718,10 @@ func Java_org_gioui_GioView_onA11yFocus(env *C.JNIEnv, class C.jclass, view C.jl
 
 //export Java_org_gioui_GioView_onClearA11yFocus
 func Java_org_gioui_GioView_onClearA11yFocus(env *C.JNIEnv, class C.jclass, view C.jlong, virtID C.jint) {
-	w := cgo.Handle(view).Value().(*window)
+	w := windowOf(view)
+	if w == nil {
+		return
+	}
 	if w.semantic.focusID == w.semIDFor(virtID) {
 		w.semantic.focusID = 0
 	}
@@ -816,6 +872,7 @@ func (w *window) detach(env *C.JNIEnv) {
 	w.handle.Delete()
 	C.jni_DeleteGlobalRef(env, w.view)
 	w.view = 0
+	w.visible = false
 }
 
 func (w *window) setVisible(env *C.JNIEnv) {
@@ -993,7 +1050,10 @@ func convertKeyCode(code C.jint) (key.Name, bool) {
 
 //export Java_org_gioui_GioView_onKeyEvent
 func Java_org_gioui_GioView_onKeyEvent(env *C.JNIEnv, class C.jclass, handle C.jlong, keyCode, r C.jint, pressed C.jboolean, t C.jlong, modifiers, base C.jint) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	if pressed == C.JNI_TRUE && keyCode == C.AKEYCODE_DPAD_CENTER {
 		w.callbacks.ClickFocus()
 		return
@@ -1026,7 +1086,10 @@ func Java_org_gioui_GioView_onKeyEvent(env *C.JNIEnv, class C.jclass, handle C.j
 
 //export Java_org_gioui_GioView_onTouchEvent
 func Java_org_gioui_GioView_onTouchEvent(env *C.JNIEnv, class C.jclass, handle C.jlong, action, pointerID, tool C.jint, x, y, scrollX, scrollY C.jfloat, jbtns C.jint, t C.jlong) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	var kind pointer.Kind
 	switch action {
 	case C.AMOTION_EVENT_ACTION_DOWN, C.AMOTION_EVENT_ACTION_POINTER_DOWN:
@@ -1080,7 +1143,10 @@ func Java_org_gioui_GioView_onTouchEvent(env *C.JNIEnv, class C.jclass, handle C
 
 //export Java_org_gioui_GioView_imeSelectionStart
 func Java_org_gioui_GioView_imeSelectionStart(env *C.JNIEnv, class C.jclass, handle C.jlong) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return 0
+	}
 	sel := w.callbacks.EditorState().Selection
 	start := sel.Start
 	if sel.End < sel.Start {
@@ -1091,7 +1157,10 @@ func Java_org_gioui_GioView_imeSelectionStart(env *C.JNIEnv, class C.jclass, han
 
 //export Java_org_gioui_GioView_imeSelectionEnd
 func Java_org_gioui_GioView_imeSelectionEnd(env *C.JNIEnv, class C.jclass, handle C.jlong) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return 0
+	}
 	sel := w.callbacks.EditorState().Selection
 	end := sel.End
 	if sel.End < sel.Start {
@@ -1102,7 +1171,10 @@ func Java_org_gioui_GioView_imeSelectionEnd(env *C.JNIEnv, class C.jclass, handl
 
 //export Java_org_gioui_GioView_imeComposingStart
 func Java_org_gioui_GioView_imeComposingStart(env *C.JNIEnv, class C.jclass, handle C.jlong) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return -1
+	}
 	comp := w.callbacks.EditorState().compose
 	start := comp.Start
 	if e := comp.End; e < start {
@@ -1113,7 +1185,10 @@ func Java_org_gioui_GioView_imeComposingStart(env *C.JNIEnv, class C.jclass, han
 
 //export Java_org_gioui_GioView_imeComposingEnd
 func Java_org_gioui_GioView_imeComposingEnd(env *C.JNIEnv, class C.jclass, handle C.jlong) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return -1
+	}
 	comp := w.callbacks.EditorState().compose
 	end := comp.End
 	if s := comp.Start; s > end {
@@ -1124,20 +1199,29 @@ func Java_org_gioui_GioView_imeComposingEnd(env *C.JNIEnv, class C.jclass, handl
 
 //export Java_org_gioui_GioView_imeSnippet
 func Java_org_gioui_GioView_imeSnippet(env *C.JNIEnv, class C.jclass, handle C.jlong) C.jstring {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return javaString(env, "")
+	}
 	snip := w.callbacks.EditorState().Snippet.Text
 	return javaString(env, snip)
 }
 
 //export Java_org_gioui_GioView_imeSnippetStart
 func Java_org_gioui_GioView_imeSnippetStart(env *C.JNIEnv, class C.jclass, handle C.jlong) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return 0
+	}
 	return C.jint(w.callbacks.EditorState().Snippet.Start)
 }
 
 //export Java_org_gioui_GioView_imeSetSnippet
 func Java_org_gioui_GioView_imeSetSnippet(env *C.JNIEnv, class C.jclass, handle C.jlong, start, end C.jint) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	if start < 0 {
 		start = 0
 	}
@@ -1150,14 +1234,20 @@ func Java_org_gioui_GioView_imeSetSnippet(env *C.JNIEnv, class C.jclass, handle 
 
 //export Java_org_gioui_GioView_imeSetSelection
 func Java_org_gioui_GioView_imeSetSelection(env *C.JNIEnv, class C.jclass, handle C.jlong, start, end C.jint) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	r := key.Range{Start: int(start), End: int(end)}
 	w.callbacks.SetEditorSelection(r)
 }
 
 //export Java_org_gioui_GioView_imeSetComposingRegion
 func Java_org_gioui_GioView_imeSetComposingRegion(env *C.JNIEnv, class C.jclass, handle C.jlong, start, end C.jint) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	w.callbacks.SetComposingRegion(key.Range{
 		Start: int(start),
 		End:   int(end),
@@ -1166,7 +1256,10 @@ func Java_org_gioui_GioView_imeSetComposingRegion(env *C.JNIEnv, class C.jclass,
 
 //export Java_org_gioui_GioView_imeReplace
 func Java_org_gioui_GioView_imeReplace(env *C.JNIEnv, class C.jclass, handle C.jlong, start, end C.jint, jtext C.jstring) {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return
+	}
 	r := key.Range{Start: int(start), End: int(end)}
 	text := goString(env, jtext)
 	w.callbacks.EditorReplace(r, text)
@@ -1174,14 +1267,20 @@ func Java_org_gioui_GioView_imeReplace(env *C.JNIEnv, class C.jclass, handle C.j
 
 //export Java_org_gioui_GioView_imeToRunes
 func Java_org_gioui_GioView_imeToRunes(env *C.JNIEnv, class C.jclass, handle C.jlong, chars C.jint) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return 0
+	}
 	state := w.callbacks.EditorState()
 	return C.jint(state.RunesIndex(int(chars)))
 }
 
 //export Java_org_gioui_GioView_imeToUTF16
 func Java_org_gioui_GioView_imeToUTF16(env *C.JNIEnv, class C.jclass, handle C.jlong, runes C.jint) C.jint {
-	w := cgo.Handle(handle).Value().(*window)
+	w := windowOf(handle)
+	if w == nil {
+		return 0
+	}
 	state := w.callbacks.EditorState()
 	return C.jint(state.UTF16Index(int(runes)))
 }
@@ -1291,11 +1390,19 @@ func callStaticObjectMethod(env *C.JNIEnv, cls C.jclass, method C.jmethodID, arg
 }
 
 func callVoidMethod(env *C.JNIEnv, obj C.jobject, method C.jmethodID, args ...jvalue) error {
+	// kobrish: the window has no view between two activities, but goes on
+	// handling events. Calling a method of nothing ends the app.
+	if obj == 0 {
+		return nil
+	}
 	C.jni_CallVoidMethodA(env, obj, method, varArgs(args))
 	return exception(env)
 }
 
 func callBooleanMethod(env *C.JNIEnv, obj C.jobject, method C.jmethodID, args ...jvalue) (bool, error) {
+	if obj == 0 {
+		return false, nil
+	}
 	res := C.jni_CallBooleanMethodA(env, obj, method, varArgs(args))
 	return res == C.JNI_TRUE, exception(env)
 }

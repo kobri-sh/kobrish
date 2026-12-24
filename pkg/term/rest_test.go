@@ -3,7 +3,9 @@ package term
 import (
 	"io"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -12,7 +14,7 @@ import (
 // back with the same text.
 func TestRest(t *testing.T) {
 	defer RestAfter(restAfter)
-	RestAfter(300 * time.Millisecond)
+	RestAfter(2 * time.Second) // none may rest before the first measurement
 	heap := func() uint64 {
 		runtime.GC()
 		runtime.GC()
@@ -30,7 +32,11 @@ func TestRest(t *testing.T) {
 		ts, ws = append(ts, tm), append(ws, w)
 	}
 	before := heap()
-	time.Sleep(time.Second)
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if !slices.ContainsFunc(ts, func(tm *Terminal) bool { return tm.resting.Load() }) {
+			break
+		}
+	}
 	after := heap()
 	want := int64(150)
 	if strconv.IntSize == 32 {
@@ -57,5 +63,34 @@ func TestRest(t *testing.T) {
 	}
 	for _, w := range ws {
 		w.Close()
+	}
+}
+
+// TestReattachAtRest: a terminal nobody looked at for a while goes on with a new
+// shell after a drop, a full-screen program's too.
+func TestReattachAtRest(t *testing.T) {
+	defer RestAfter(restAfter)
+	RestAfter(20 * time.Millisecond)
+	for name, out := range map[string]string{"shell": "hello\r\nworld", "vim": "hello\r\nworld\x1b[?1049h\x1b[Htext"} {
+		r, w := io.Pipe()
+		tm := New(r, io.Discard, &fakeShell{}, nil, 1000)
+		w.Write([]byte(out))
+		for end := time.Now().Add(5 * time.Second); tm.resting.Load(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: doesn't rest", name)
+			}
+		}
+		time.Sleep(20 * time.Millisecond) // the flag goes down just before
+		w.Close()
+		tm.Finish()
+		r2, w2 := io.Pipe()
+		tm.Reattach(r2, io.Discard, &fakeShell{}, nil, "back")
+		w2.Write([]byte("$ "))
+		w2.Write(nil)
+		time.Sleep(20 * time.Millisecond)
+		if got := strings.Fields(tm.ScreenText()); strings.Join(got, " ") != "hello world back $" {
+			t.Errorf("%s: %q", name, got)
+		}
+		w2.Close()
 	}
 }
