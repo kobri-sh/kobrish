@@ -77,7 +77,7 @@ func (u *UI) loadPrefs() {
 	u.applyPrefs()
 }
 
-// storeGone handles the two changes by another window that lock this one
+// storeGone handles the changes by another window that lock this one
 // out, and reports whether err was one of them.
 func (u *UI) storeGone(err error) bool {
 	switch err {
@@ -86,6 +86,11 @@ func (u *UI) storeGone(err error) bool {
 			u.lock()
 		}
 		u.lockScr.err = i18n.T("lock.pwchanged")
+	case store.ErrStrengthened:
+		if !u.locked {
+			u.lock()
+		}
+		u.lockScr.err = i18n.T("lock.stronger")
 	case store.ErrNoVault:
 		u.forgetVault()
 		u.lockScr.err = i18n.T("lock.removed")

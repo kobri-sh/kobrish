@@ -39,6 +39,8 @@ type Host struct {
 	Favorite bool      `json:"favorite,omitempty"`
 	Category string    `json:"category,omitempty"` // Category.ID; "" = none
 	LastUsed time.Time `json:"last_used,omitempty"`
+	// Critical asks more before what can't be undone (ui/critical.go).
+	Critical bool `json:"critical,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }

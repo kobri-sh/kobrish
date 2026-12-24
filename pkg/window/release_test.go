@@ -26,7 +26,8 @@ func TestReleaser(t *testing.T) {
 		if got := draw(2*time.Minute, 16*time.Millisecond); got != 0 {
 			t.Errorf("released %d times while in use", got)
 		}
-		if got := draw(2*time.Minute, 5*time.Second); got < 3 || got > 4 {
+		// 7 s, so that no frame falls on the very moment the wait ends.
+		if got := draw(2*time.Minute, 7*time.Second); got < 3 || got > 4 {
 			t.Errorf("released %d times in 2 minutes of stats, want 3 or 4", got)
 		}
 		before := n.Load()

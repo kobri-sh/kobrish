@@ -34,9 +34,18 @@ const (
 	saltLen    = 16
 	keyLen     = chacha20poly1305.KeySize
 	defTime    = 3
-	defMemory  = 64 * 1024
 	defThreads = 4
 )
+
+// defMemory is what one guess at the master password costs, in KiB. The file
+// says what its key was derived with, so either kind of device opens any
+// vault; phones get less because cheap ones have little to spare.
+var defMemory = func() uint32 {
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		return 128 * 1024
+	}
+	return 256 * 1024
+}()
 
 var (
 	ErrWrongPassword = errors.New("wrong master password")
@@ -50,6 +59,9 @@ var (
 	// ErrPasswordChanged means another window changed the master password:
 	// the vault can't be read or saved until Unlock with the new one.
 	ErrPasswordChanged = errors.New("the master password was changed in another window")
+	// ErrStrengthened is ErrPasswordChanged with the same password: another
+	// window made the vault harder to guess (PrepareStronger).
+	ErrStrengthened = errors.New("another window strengthened the vault")
 )
 
 type kdfParams struct {
@@ -71,9 +83,9 @@ func (p kdfParams) header() []byte {
 
 func (p kdfParams) derive(password string) []byte {
 	key := argon2.IDKey([]byte(password), p.Salt[:], p.Time, p.Memory, p.Threads, keyLen)
-	// Argon2id works in p.Memory KiB (64 MiB), which is garbage once the key
-	// is out. Go would keep those pages for later; give them back now, or the
-	// app stays 65 MB larger than it needs to be.
+	// Argon2id works in p.Memory KiB (defMemory), which is garbage once the
+	// key is out. Go would keep those pages for later; give them back now, or
+	// the app stays that much larger than it needs to be.
 	debug.FreeOSMemory()
 	return key
 }
@@ -304,6 +316,9 @@ func (v *Vault) sync() (damaged, changed bool, err error) {
 		return true, false, nil
 	}
 	if p != v.params {
+		if p.Salt == v.params.Salt {
+			return false, false, ErrStrengthened
+		}
 		return false, false, ErrPasswordChanged
 	}
 	theirs, err := decrypt(raw, v.key)
@@ -418,10 +433,53 @@ func (v *Vault) PrepareChange(oldPw, newPw string) (finish func() error, err err
 	if err != nil {
 		return nil, err
 	}
-	key := p.derive(newPw)
+	return v.rekey(p, p.derive(newPw)), nil
+}
+
+// Weak reports whether the vault's key was derived with less memory than new
+// vaults use, as before build 6.
+func (v *Vault) Weak() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.key != nil && v.params.Memory < defMemory
+}
+
+// PrepareStronger derives a key that costs more to guess from the same
+// password. Like PrepareChange it is slow, and the returned finish does the
+// change; it is nil for a vault that isn't Weak. The salt stays, which tells
+// other windows that the password is still the same.
+func (v *Vault) PrepareStronger(password string) (finish func() error, err error) {
+	if !v.Weak() {
+		return nil, nil
+	}
+	v.mu.Lock()
+	old := v.params
+	v.mu.Unlock()
+	if !v.CheckPassword(password) {
+		return nil, ErrWrongPassword
+	}
+	p := old
+	p.Time, p.Memory, p.Threads = max(old.Time, defTime), defMemory, defThreads
+	change := v.rekey(p, p.derive(password))
+	return func() error {
+		v.mu.Lock()
+		same := v.params == old
+		v.mu.Unlock()
+		if !same {
+			return nil // a new password meanwhile, which is strong already
+		}
+		return change()
+	}, nil
+}
+
+// rekey returns the function that writes the vault with another key.
+func (v *Vault) rekey(p kdfParams, key []byte) func() error {
 	return func() error {
 		v.mu.Lock()
 		defer v.mu.Unlock()
+		if v.key == nil {
+			return errNoKey
+		}
 		unlock, err := lockDir(v.dir)
 		if err != nil {
 			return err
@@ -437,11 +495,11 @@ func (v *Vault) PrepareChange(oldPw, newPw string) (finish func() error, err err
 		oldP, oldKey := v.params, v.key
 		v.params, v.key = p, key
 		if err := v.write(plain); err != nil {
-			v.params, v.key = oldP, oldKey // the file still has the old password
+			v.params, v.key = oldP, oldKey // the file still has the old key
 			return err
 		}
 		return nil
-	}, nil
+	}
 }
 
 // ChangePassword re-keys the vault with a fresh salt.

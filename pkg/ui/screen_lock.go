@@ -240,14 +240,14 @@ func (l *lockScreen) doSubmit(u *UI) {
 		}
 		v, err := store.Open(dir, pw)
 		return v, nil, err
-	}, nil)
+	}, nil, func(v *store.Vault) { u.strengthen(v, pw) })
 }
 
 // open runs get in the background and shows the vault it returns. get is
 // given the vault that is open behind the lock screen, if any; finish, when
 // it returns one, runs on the frame goroutine. explain may have its own words
-// for an error.
-func (l *lockScreen) open(u *UI, get func(existing *store.Vault) (v *store.Vault, finish func() error, err error), explain func(error) string) {
+// for an error; then, if any, runs once the vault is shown.
+func (l *lockScreen) open(u *UI, get func(existing *store.Vault) (v *store.Vault, finish func() error, err error), explain func(error) string, then func(*store.Vault)) {
 	l.busy = true
 	existing := u.vault
 	go func() {
@@ -291,6 +291,56 @@ func (l *lockScreen) open(u *UI, get func(existing *store.Vault) (v *store.Vault
 			l.create = false
 			l.reset()
 			u.unlocked(v)
+			if then != nil {
+				then(v)
+			}
+		})
+	}()
+}
+
+// strengthen moves a vault made by an older build to what new ones cost to
+// guess. Only the password can do it, so it follows an unlock with it, in the
+// background. Whatever keeps it from happening, the next unlock tries again.
+func (u *UI) strengthen(v *store.Vault, pw string) {
+	if !v.Weak() {
+		return
+	}
+	go func() {
+		finish, err := v.PrepareStronger(pw)
+		if err != nil || finish == nil {
+			return
+		}
+		u.post(func() {
+			if v != u.vault || u.bio.busy {
+				return
+			}
+			if !u.bio.on {
+				u.storeGone(finish())
+				return
+			}
+			// The fingerprint opens the old key: it has to seal the new one,
+			// and refusing that would turn it off. So ask first.
+			if u.locked || u.modal != nil || !u.bio.ready {
+				return
+			}
+			u.openModal(&Dialog{Title: i18n.T("stronger.title"), Message: i18n.T("stronger.msg"), Icon: icFingerpr, Buttons: []DialogBtn{
+				{Label: i18n.T("bio.notnow"), Kind: btnText},
+				{Label: i18n.T("bio.use"), Kind: btnFilled, Action: func(*Dialog) bool {
+					u.post(func() { // between frames: finish may replace lists
+						if v != u.vault || u.locked {
+							return
+						}
+						if err := finish(); err != nil {
+							if !u.storeGone(err) {
+								u.toastErr(errText(err))
+							}
+							return
+						}
+						u.enableBio()
+					})
+					return true
+				}},
+			}})
 		})
 	}()
 }

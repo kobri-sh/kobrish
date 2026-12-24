@@ -177,7 +177,7 @@ func (l *lockScreen) askBio(u *UI) {
 					}
 					u.disableBio() // sealed for another password or vault
 					return i18n.T("bio.failed")
-				})
+				}, nil)
 			case err == ErrBioCanceled:
 			default:
 				if err == ErrBioChanged {

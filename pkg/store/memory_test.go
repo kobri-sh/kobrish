@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestDeriveGivesMemoryBack checks that the 64 MiB Argon2id works in goes
+// TestDeriveGivesMemoryBack checks that the memory Argon2id works in goes
 // back to the system once the key is derived, instead of staying with the
 // app for as long as it runs. It looks at what the system counts (VmRSS):
 // Go's own statistics call memory released even when the system still
