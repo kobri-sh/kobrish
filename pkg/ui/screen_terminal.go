@@ -61,6 +61,10 @@ var extraKeys = []extraKey{
 }
 
 func (ts *terminalScreen) Layout(gtx C, u *UI) D {
+	return u.underCritical(gtx, u.active, func(gtx C) D { return ts.layoutPage(gtx, u) })
+}
+
+func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 	th := u.th
 	p := th.P
 	s := u.active
@@ -243,6 +247,10 @@ func (u *UI) layoutTerm(gtx C, t *term.Terminal) D {
 	s := u.active
 	t.OnMenu = func(url string) { u.termMenu(s, t, url) }
 	t.OnAction = func(a term.Action, arg string) bool { return u.termAction(s, t, a, arg) }
+	t.OnPaste = nil
+	if s != nil && u.critical(s) {
+		t.OnPaste = func(text string, send func()) bool { u.confirmPaste(s, t, text, send); return true }
+	}
 	dims := t.Layout(gtx, u.termStyle())
 	u.termScr.layoutFind(gtx, u, t)
 	if !t.Alive() && (s == nil || s.connected() && s.reviving == 0) { // a lost connection has its own bar
@@ -645,6 +653,7 @@ func (u *UI) terminalMenu(s *Session, t *term.Terminal) {
 	m := &Menu{Title: s.Host.Title(), Subtitle: s.Host.Label(), Items: []MenuItem{
 		{Icon: icAdd, Label: i18n.T("term.newtab"), Action: func() { s.openTerminal(u.newTabDir(s, t), false) }},
 		{Icon: icCopy, Label: i18n.T("term.copyscreen"), Action: func() { u.pendingCopy = t.ScreenText() }},
+		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.openServices(s) }},
 		{Icon: icAdd, Label: i18n.T("term.fontbigger"), Action: func() { u.termFont(1) }},
 		{Icon: icClose, Label: i18n.T("term.fontsmaller"), Action: func() { u.termFont(-1) }},
 		{Icon: icClose, Label: i18n.T("term.closetab"), Action: func() { s.closeTerm(s.ActiveTerm) }},
@@ -727,6 +736,7 @@ func (u *UI) layoutTermDock(gtx C) D {
 			ts.handleActions(gtx, u, s, t)
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			rigid(func(gtx C) D { return u.criticalBar(gtx, s) }),
 			rigid(func(gtx C) D {
 				return th.Inset(8, 6, 6, 12).Layout(gtx, func(gtx C) D {
 					title := i18n.T("term.session")

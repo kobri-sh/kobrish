@@ -71,6 +71,46 @@ func TestUnsavedEditorAsks(t *testing.T) {
 	}
 }
 
+// TestUnsavedServerAsks: the same goes for the server form, but not once it is
+// saved or when nothing was changed.
+func TestUnsavedServerAsks(t *testing.T) {
+	e, _, w, h := desktopEnv(t)
+	u := e.u
+	frame := func() { e.frame(w, h); e.frame(w, h) }
+	u.navigateRoot(PageHome)
+	host, _ := u.data.Host("h1")
+	u.editHost(host)
+	frame()
+	if u.goBack(); u.page != PageHome || u.modal != nil {
+		t.Fatalf("nothing changed: page %v, modal %T", u.page, u.modal)
+	}
+	u.editHost(host)
+	u.hostEdit.name.Editor.SetText("other")
+	frame()
+	u.goBack()
+	d, ok := u.modal.(*Dialog)
+	if !ok || u.page != PageHostEdit {
+		t.Fatalf("left without asking: page %v, modal %T", u.page, u.modal)
+	}
+	d.press(u, 0)
+	if u.page != PageHostEdit || u.hostEdit.name.Text() != "other" {
+		t.Fatal("Cancel lost the text")
+	}
+	u.goBack()
+	u.modal.(*Dialog).press(u, 1)
+	if now, _ := u.data.Host("h1"); u.page != PageHome || u.modal != nil || now.Name != host.Name {
+		t.Fatalf("after discarding: page %v, modal %T, name %q", u.page, u.modal, now.Name)
+	}
+	u.editHost(host)
+	u.hostEdit.critical.Value = true
+	frame()
+	u.hostEdit.save.Click()
+	frame()
+	if now, _ := u.data.Host("h1"); u.page != PageHome || u.modal != nil || !now.Critical {
+		t.Fatalf("after saving: page %v, modal %T", u.page, u.modal)
+	}
+}
+
 // TestDeleteHostLeavesItsForm: the form of a deleted server closes.
 func TestDeleteHostLeavesItsForm(t *testing.T) {
 	e, _, w, h := desktopEnv(t)

@@ -49,6 +49,10 @@ type Config struct {
 	Password string
 	Signer   ssh.Signer
 	UseAgent bool
+	// AskPassword, when set and Password is empty, is called (off the UI
+	// goroutine) once the server's key was accepted. again: the last one was
+	// wrong. It blocks until the user answers.
+	AskPassword func(again bool) (pw string, ok bool)
 
 	KnownHosts KnownHosts
 	// ConfirmHostKey is called (off the UI goroutine) when the key is unknown
@@ -104,6 +108,20 @@ type Conn struct {
 	onClose []func(error)
 }
 
+// ErrNoLogin means that Config has no password, key or agent to log in with.
+var ErrNoLogin = errors.New("no authentication method configured")
+
+// ErrNoPassword means that AskPassword got none.
+var ErrNoPassword = errors.New("no password given")
+
+// handshakeTimeout is how long a server may take from the open connection to the
+// finished login, not counting the time a question waits for the user. Without
+// it one that accepts connections and says nothing would never be given up.
+var handshakeTimeout = time.Minute
+
+// passwordTries is how often AskPassword is called; servers allow 6 by default.
+const passwordTries = 3
+
 // Dial connects and authenticates.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	if cfg.Timeout == 0 {
@@ -145,11 +163,53 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	if agentConn != nil {
 		defer agentConn.Close()
 	}
+	asking := func(bool) {} // set once the handshake is on
+	noPassword := false
+	if cfg.Password == "" && cfg.AskPassword != nil {
+		asked := 0
+		ask := func() (string, error) {
+			if noPassword || asked == passwordTries {
+				return "", ErrNoPassword
+			}
+			asked++
+			asking(true)
+			pw, ok := cfg.AskPassword(asked > 1)
+			asking(false)
+			if !ok {
+				noPassword = true
+				return "", ErrNoPassword
+			}
+			return pw, nil
+		}
+		authMethods = append(authMethods,
+			ssh.RetryableAuthMethod(ssh.PasswordCallback(ask), passwordTries),
+			ssh.RetryableAuthMethod(ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				if len(questions) == 0 {
+					return answers, nil
+				}
+				pw, err := ask()
+				for i := range answers {
+					answers[i] = pw
+				}
+				return answers, err
+			}), passwordTries))
+		if authBy == "" {
+			authBy = "password"
+		}
+	}
 	if len(authMethods) == 0 {
-		return nil, errors.New("no authentication method configured")
+		return nil, ErrNoLogin
 	}
 
 	hostPort := cfg.HostPort()
+	if confirm := cfg.ConfirmHostKey; confirm != nil {
+		cfg.ConfirmHostKey = func(r HostKeyRequest) bool {
+			asking(true)
+			defer asking(false)
+			return confirm(r)
+		}
+	}
 	sc := &ssh.ClientConfig{
 		User:            cfg.User,
 		Auth:            authMethods,
@@ -179,13 +239,36 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	}
 	// Abort the handshake if ctx is cancelled.
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	var late atomic.Bool
+	watch := time.AfterFunc(handshakeTimeout, func() { late.Store(true); raw.Close() })
+	var mu sync.Mutex
+	over := false
+	asking = func(on bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		watch.Stop()
+		if !on && !over {
+			watch.Reset(handshakeTimeout)
+		}
+	}
 	start := time.Now()
 	cc, chans, reqs, err := ssh.NewClientConn(raw, hostPort, sc)
 	stop()
+	mu.Lock()
+	over = true
+	watch.Stop()
+	mu.Unlock()
 	if err != nil {
 		raw.Close()
+		switch {
+		case late.Load():
+			return nil, fmt.Errorf("no answer from the server: %w", os.ErrDeadlineExceeded)
+		case noPassword:
+			return nil, ErrNoPassword
+		}
 		return nil, err
 	}
+	cfg.AskPassword = nil // it holds on to who asked
 	c := &Conn{Client: ssh.NewClient(cc, chans, reqs), cfg: cfg, done: make(chan struct{}), authBy: authBy}
 	c.latency.Store(int64(time.Since(start) / 4)) // rough until first keepalive
 	go func() {

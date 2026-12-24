@@ -143,6 +143,8 @@ const (
 	PageSettings
 	PageHostEdit
 	PageEditor
+	PageServices
+	PageService
 )
 
 // sizeClass is the responsive breakpoint.
@@ -210,8 +212,9 @@ type UI struct {
 	page    Page
 	back    []Page
 	modal   Modal
-	keyAsk  *Dialog      // the host key question on screen
-	keyWait []func()     // the others, one after the other (askHostKey)
+	keyAsk  *Dialog      // the question of a connection on screen
+	keyShow func()       // shows it again
+	keyWait []func()     // the others, one after the other (askConn)
 	termPal termPalCache // termColors, worked out once per palette
 	over    *popupMenu   // a text field's menu, above any modal
 	overDo  func(gtx C)  // what was chosen in it
@@ -239,6 +242,8 @@ type UI struct {
 	xferScr   transfersScreen
 	setScr    settingsScreen
 	editorScr editorScreen
+	svcScr    servicesScreen
+	rootAsk   func() // gives up the sudo password being asked for (root.go)
 	shell     shellState
 	vsync     syncState // sync between devices (vaultsync.go)
 	proSheet  *Menu     // the Pro menu last opened, to refill it (proChanged)
@@ -428,6 +433,7 @@ func (u *UI) unlocked(v *store.Vault) {
 	}
 	u.retryDropped()
 	u.showUpdateToast()
+	u.nextAsk()
 	u.offerBio()
 	u.remindPro()
 }
@@ -438,6 +444,12 @@ func (u *UI) lock() {
 		return
 	}
 	u.locked = true
+	if u.rootAsk != nil {
+		u.rootAsk()
+	}
+	if u.keyAsk != nil && u.modal == Modal(u.keyAsk) { // unlocked shows it again
+		u.keyWait = append([]func(){u.keyShow}, u.keyWait...)
+	}
 	u.modal, u.over = nil, nil
 	u.lockScr.reset()
 }
@@ -464,15 +476,20 @@ func (u *UI) navigateRoot(p Page) {
 	u.page = p
 }
 
-// keepEditor asks before leaving the text editor with unsaved changes, and
-// reports that it did. leave runs when the user gives the changes up.
+// keepEditor asks before leaving the text editor or the server form with unsaved
+// changes, and reports that it did. leave runs when the user gives them up.
 func (u *UI) keepEditor(leave func()) bool {
-	es := &u.editorScr
-	if u.page != PageEditor || u.locked || !es.dirty() {
+	es, form := &u.editorScr, &u.hostEdit
+	inForm := u.page == PageHostEdit && form.form() != form.was
+	if u.locked || !inForm && (u.page != PageEditor || !es.dirty()) {
 		return false
 	}
 	u.confirm(i18n.T("edit.discard"), i18n.T("edit.discardmsg"), i18n.T("edit.discardok"), true, func() {
-		es.orig = es.ed.Text()
+		if inForm {
+			form.was = form.form()
+		} else {
+			es.orig = es.ed.Text()
+		}
 		leave()
 	})
 	return true

@@ -121,7 +121,7 @@ func TestEditorSavesAfterDrop(t *testing.T) {
 	if u.page != PageEditor || es.ed.Text() != "typed before the drop" {
 		t.Fatal("the editor lost its text")
 	}
-	es.save(u)
+	es.save(u, false)
 	if !settled(e, w, h, 5*time.Second, func() bool { return !es.saving }) || es.dirty() {
 		t.Fatalf("not saved: %q", u.toast.msg)
 	}

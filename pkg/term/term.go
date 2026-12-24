@@ -113,6 +113,9 @@ type Terminal struct {
 	// OnAction runs a shortcut that concerns the whole app. It returns false
 	// for one that doesn't apply, which then goes to the program.
 	OnAction func(a Action, arg string) bool
+	// OnPaste is asked before text that may run several commands is pasted.
+	// It returns true to take over, and calls send if the user agrees.
+	OnPaste func(text string, send func()) bool
 
 	// Latches are one-shot modifiers set by the on-screen key row.
 	CtrlLatch, AltLatch bool
@@ -497,9 +500,23 @@ func (t *Terminal) Paste(s string) {
 	if t.ReadOnly || s == "" {
 		return
 	}
-	t.notePrompt()
-	t.emu.Paste(s)
-	t.followOutput()
+	t.askPaste(s, func() {
+		t.notePrompt()
+		t.emu.Paste(s)
+		t.followOutput()
+	})
+}
+
+// askPaste sends text that holds more than one line only after OnPaste. One
+// line that ends in a newline counts too when the program doesn't mark pastes:
+// it would run at once.
+func (t *Terminal) askPaste(s string, send func()) {
+	body := strings.TrimRight(s, "\r\n")
+	runs := strings.ContainsAny(body, "\r\n") || len(body) < len(s) && t.modes.Load()&lineEditor == 0
+	if runs && t.OnPaste != nil && t.OnPaste(s, send) {
+		return
+	}
+	send()
 }
 
 func (t *Terminal) followOutput() {
@@ -1147,7 +1164,11 @@ func (t *Terminal) handleInput(gtx layout.Context, pad int) {
 			t.focused = e.Focus
 			t.blinkAt = gtx.Now
 		case key.EditEvent:
-			t.SendText(e.Text)
+			if strings.Contains(strings.TrimRight(e.Text, "\n"), "\n") { // a phone keyboard's own paste
+				t.askPaste(e.Text, func() { t.SendText(e.Text) })
+			} else {
+				t.SendText(e.Text)
+			}
 		case key.Event:
 			if e.State == key.Press {
 				t.onKey(gtx, e)

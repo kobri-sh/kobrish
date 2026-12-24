@@ -70,6 +70,7 @@ type Session struct {
 	retries   int         // automatic reconnect attempts since the last drop
 	parked    atomic.Bool // closed in the background on purpose (park.go)
 	after     []func(*Session)
+	typedPw   string // the password asked for at connect, never saved
 
 	open, termBtn, closeBtn, retry, favBtn, editBtn widget.Clickable
 }
@@ -229,7 +230,7 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 	cfg.KnownHosts = &knownHosts{u: u, snap: snap}
 	cfg.ConfirmHostKey = func(req sshx.HostKeyRequest) bool {
 		reply := make(chan bool, 1)
-		u.post(func() { u.askHostKey(ctx, req, reply) })
+		u.post(func() { u.askConn(ctx, func() { u.showHostKeyDialog(req, reply) }) })
 		select {
 		case ok := <-reply:
 			return ok
@@ -248,6 +249,22 @@ func (s *Session) dial() {
 		cancel()
 		s.fail(err)
 		return
+	}
+	if cfg.Password == "" && cfg.Signer == nil && !cfg.UseAgent {
+		cfg.Password = s.typedPw
+		cfg.AskPassword = func(again bool) (string, bool) {
+			reply := make(chan passwordAnswer, 1)
+			u.post(func() { u.askConn(ctx, func() { u.showLoginDialog(s.Host, again, reply) }) })
+			select {
+			case a := <-reply:
+				if a.ok {
+					u.post(func() { s.typedPw = a.pw })
+				}
+				return a.pw, a.ok
+			case <-ctx.Done():
+				return "", false
+			}
+		}
 	}
 	s.cancel = cancel
 	s.State, s.Err = sConnecting, ""
@@ -276,7 +293,11 @@ func (s *Session) dial() {
 func (s *Session) fail(err error) {
 	s.State = sFailed
 	s.Err = friendlyErr(err)
-	if s.retries > 0 && !errors.Is(err, sshx.ErrHostKeyRejected) && !strings.Contains(err.Error(), "unable to authenticate") {
+	refused := strings.Contains(err.Error(), "unable to authenticate")
+	if refused {
+		s.typedPw = "" // ask again
+	}
+	if s.retries > 0 && !refused && !errors.Is(err, sshx.ErrHostKeyRejected) && !errors.Is(err, sshx.ErrNoPassword) {
 		// Still reconnecting after a drop: keep pending actions and retry quietly.
 		s.scheduleReconnect()
 		return
@@ -301,6 +322,10 @@ func friendlyErr(err error) string {
 	switch {
 	case errors.Is(err, sshx.ErrHostKeyRejected):
 		return i18n.T("err.hostkey")
+	case errors.Is(err, sshx.ErrNoPassword):
+		return i18n.T("err.nopassword")
+	case errors.Is(err, sshx.ErrNoLogin):
+		return i18n.T("err.nologin")
 	case strings.Contains(msg, "unable to authenticate"):
 		return i18n.T("err.auth")
 	case errors.Is(err, sshx.ErrPassphraseNeeded):
@@ -484,6 +509,7 @@ func (s *Session) setHost(h store.Host) {
 			t.t.Close()
 		}
 		s.Terms, s.ActiveTerm, s.Remote, s.home = nil, 0, nil, ""
+		s.typedPw = ""
 	}
 	if s.Host.StartDir != h.StartDir {
 		s.Remote = nil
@@ -627,7 +653,12 @@ func (s *Session) close() {
 
 // openTerminal starts a new shell tab, optionally cd-ing into dir.
 func (s *Session) openTerminal(dir string, show bool) {
-	s.startShell(dir, func(t *term.Terminal) {
+	s.openTerminalWith(dir, "", show)
+}
+
+// openTerminalWith is openTerminal for a tab that starts by running cmd.
+func (s *Session) openTerminalWith(dir, cmd string, show bool) {
+	s.startShell(dir, cmd, func(t *term.Terminal) {
 		s.u.active = s
 		if show {
 			s.u.showTerminal()
@@ -689,7 +720,7 @@ func (u *UI) launchLayout() {
 	s.launched = true
 	u.shell.dockOpen, u.shell.dockMax = true, false
 	if !s.shellAsked {
-		s.startShell(s.Remote.Path, nil)
+		s.startShell(s.Remote.Path, "", nil)
 		s.Remote.focusPane()
 	}
 }
@@ -734,7 +765,7 @@ func (s *Session) restoreShells() {
 				case err == nil && !here: // closed, or dropped again meanwhile
 					sh.Close()
 				case err == nil:
-					notify, attached := s.shellNotify(sh, l.dir, l.cmd)
+					notify, attached := s.shellNotify(sh, l.dir, l.cmd, false)
 					note := "term.resumed"
 					switch {
 					case l.cmd == "":
@@ -753,7 +784,7 @@ func (s *Session) restoreShells() {
 }
 
 // startShell opens a shell in a new tab, then calls ready if it isn't nil.
-func (s *Session) startShell(dir string, ready func(*term.Terminal)) {
+func (s *Session) startShell(dir, cmd string, ready func(*term.Terminal)) {
 	u := s.u
 	if !s.connected() {
 		return
@@ -773,7 +804,7 @@ func (s *Session) startShell(dir string, ready func(*term.Terminal)) {
 				sh.Close()
 				return
 			}
-			notify, attached := s.shellNotify(sh, dir, "")
+			notify, attached := s.shellNotify(sh, dir, cmd, true)
 			t := term.New(sh.Stdout, sh.Stdin, sh, notify, u.data.Settings.ScrollbackRows)
 			attached(t)
 			s.termSeq++
@@ -802,8 +833,9 @@ func quoteDir(dir string) string {
 
 // shellNotify is what the terminal of sh calls when its screen changes. Once
 // there is a terminal, call attached, which also sends the shell to dir and types
-// cmd, the command to go on with.
-func (s *Session) shellNotify(sh *sshx.Shell, dir, cmd string) (notify func(), attached func(*term.Terminal)) {
+// cmd: one to run, or the one to go on with, which waits for Enter unless it only
+// watches.
+func (s *Session) shellNotify(sh *sshx.Shell, dir, cmd string, run bool) (notify func(), attached func(*term.Terminal)) {
 	u := s.u
 	// Output can arrive before the terminal is known here; redraw then, to be safe.
 	var tp atomic.Pointer[term.Terminal]
@@ -845,15 +877,22 @@ func (s *Session) shellNotify(sh *sshx.Shell, dir, cmd string) (notify func(), a
 				seen = t.Prompts()
 				sh.Stdin.Write([]byte(" cd " + quoteDir(dir) + "\r"))
 			}
-			if cmd == "" || !quiet(10*time.Second, func() bool { return t.Prompts() > seen }) {
+			if cmd == "" {
+				return
+			}
+			wait := 10 * time.Second
+			if run {
+				wait = 3 * time.Second // then without the prompt: some shells don't mark it
+			}
+			if !quiet(wait, func() bool { return t.Prompts() > seen }) && !run {
 				return
 			}
 			u.post(func() {
-				if !t.Alive() || !t.Untouched() {
+				if !t.Alive() || t.Prompts() > 0 && !t.Untouched() {
 					return // the user is typing already
 				}
 				t.SendText(cmd)
-				if term.OnlyWatches(cmd) {
+				if run || term.OnlyWatches(cmd) {
 					t.SendText("\r")
 				}
 			})

@@ -63,6 +63,10 @@ func (u *UI) layoutPage(gtx C, p Page) D {
 		return u.hostEdit.Layout(gtx, u)
 	case PageEditor:
 		return u.editorScr.Layout(gtx, u)
+	case PageServices:
+		return u.svcScr.Layout(gtx, u)
+	case PageService:
+		return u.svcScr.layoutOne(gtx, u)
 	}
 	return u.home.Layout(gtx, u)
 }
@@ -461,6 +465,7 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 							rigid(func(gtx C) D {
 								return th.Row(gtx, layout.Middle,
 									rigid(func(gtx C) D { return th.Text(gtx, 16, host.Title(), th.P.Text, true) }),
+									rigid(func(gtx C) D { return criticalMark(gtx, th, host.Critical) }),
 									rigid(func(gtx C) D {
 										if !host.Favorite {
 											return D{}
@@ -508,6 +513,7 @@ func (u *UI) hostMenu(host store.Host) {
 	m := &Menu{Title: host.Title(), Subtitle: host.Label(), Items: []MenuItem{
 		{Icon: icFolderOpen, Label: i18n.T("hosts.browse"), Action: func() { u.browse(host, "") }},
 		{Icon: icTerminal, Label: i18n.T("hosts.terminal"), Action: func() { u.connect(host, func(s *Session) { s.showShell("") }) }},
+		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.connect(host, u.openServices) }},
 		{Icon: icEdit, Label: i18n.T("action.edit"), Action: func() { u.editHost(host) }},
 		{Icon: icCopy, Label: i18n.T("hosts.duplicate"), Action: func() {
 			c := host
@@ -530,7 +536,7 @@ func (u *UI) hostMenu(host store.Host) {
 	}
 	m.Items = append(m.Items,
 		MenuItem{Icon: icDelete, Label: i18n.T("action.delete"), Danger: true, Action: func() {
-			u.confirm(i18n.T("hosts.deletetitle"), i18n.F("hosts.deletemsg", host.Title()), i18n.T("action.delete"), true, func() {
+			u.confirmDeleteHost(host, func() {
 				u.data.DeleteHost(host.ID)
 				u.save()
 			})
@@ -608,6 +614,7 @@ func (u *UI) sessionCard(gtx C, s *Session) D {
 									rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 10) }),
 									spacerW(10),
 									rigid(func(gtx C) D { return th.Text(gtx, 17, s.Host.Title(), th.P.Text, true) }),
+									rigid(func(gtx C) D { return criticalMark(gtx, th, u.critical(s)) }),
 								)
 							}),
 							spacerH(4),

@@ -85,6 +85,7 @@ func guideShots(t *testing.T, out, lang string) {
 	u.hostEdit.addr.Editor.SetText("203.0.113.10")
 	u.hostEdit.user.Editor.SetText("deploy")
 	e.shoot(name("03-add-server"), dw, dh)
+	u.hostEdit.was = u.hostEdit.form() // leave without a question
 	u.navigateRoot(PageHome)
 	reply := make(chan bool, 1)
 	u.showHostKeyDialog(sshx.HostKeyRequest{Host: "203.0.113.10:22", KeyType: "ssh-ed25519",

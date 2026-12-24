@@ -23,16 +23,32 @@ type hostEditScreen struct {
 	authClicks                             [3]widget.Clickable
 	keyID                                  string
 	keyClicks                              widgetClicks
-	fav                                    widget.Bool
+	fav, critical                          widget.Bool
 	category                               string
 	catBtn                                 widget.Clickable
 	save, saveConnect, del, genKey, imKey  widget.Clickable
 	list                                   widget.List
+
+	was string // form() when nothing was changed
+}
+
+// form is what the user would lose by leaving: all of it, or for a new server
+// what was typed. The separator can't be typed.
+func (e *hostEditScreen) form() string {
+	f := []string{e.name.Editor.Text(), e.addr.Editor.Text(), e.port.Editor.Text(), e.user.Editor.Text(),
+		e.pass.Editor.Text(), e.startDir.Editor.Text()}
+	if e.id != "" {
+		f = append(f, e.auth, e.keyID, e.category, strconv.FormatBool(e.fav.Value), strconv.FormatBool(e.critical.Value))
+	}
+	return strings.Join(f, "\x00")
 }
 
 func (u *UI) startNewHost() { u.editHost(store.Host{Port: 22, Auth: store.AuthPassword}) }
 
 func (u *UI) editHost(h store.Host) {
+	if u.keepEditor(func() { u.editHost(h) }) {
+		return
+	}
 	e := &u.hostEdit
 	*e = hostEditScreen{id: h.ID, orig: h, auth: h.Auth, keyID: h.KeyID}
 	if e.auth == "" {
@@ -59,8 +75,9 @@ func (u *UI) editHost(h store.Host) {
 	e.pass = mk(i18n.T("host.password"), h.Password, "")
 	e.pass.Secret = true
 	e.startDir = mk(i18n.T("host.startdir"), h.StartDir, "/var/www")
-	e.fav.Value = h.Favorite
+	e.fav.Value, e.critical.Value = h.Favorite, h.Critical
 	e.category = h.Category
+	e.was = e.form()
 	e.focusFirst = h.ID == "" && !u.mobile() // phones would cover half the form with the keyboard
 	u.navigate(PageHostEdit)
 }
@@ -113,7 +130,7 @@ func (e *hostEditScreen) collect(u *UI) (store.Host, bool) {
 		ok = false
 	}
 	h.StartDir = e.startDir.Text()
-	h.Favorite = e.fav.Value
+	h.Favorite, h.Critical = e.fav.Value, e.critical.Value
 	h.Category = e.category
 	return h, ok
 }
@@ -178,6 +195,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		if h, ok := e.collect(u); ok {
 			h = u.data.EditHost(e.orig, h)
 			u.save()
+			e.was = e.form()
 			u.goBack()
 			for _, s := range u.sessions {
 				if s.Host.ID == h.ID && (s.State == sFailed || s.State == sClosed) {
@@ -192,8 +210,11 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		}
 	}
 	if e.del.Clicked(gtx) && e.id != "" {
-		title := e.orig.Title()
-		u.confirm(i18n.T("hosts.deletetitle"), i18n.F("hosts.deletemsg", title), i18n.T("action.delete"), true, func() {
+		h := e.orig
+		if now, ok := u.data.Host(e.id); ok {
+			h = now
+		}
+		u.confirmDeleteHost(h, func() {
 			u.data.DeleteHost(e.id)
 			u.save()
 			for _, s := range slices.Clone(u.sessions) {
@@ -201,6 +222,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 					s.close() // nothing is left to retry
 				}
 			}
+			e.was = e.form()
 			u.goBack()
 		})
 	}
@@ -268,7 +290,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		items = append(items, func(gtx C) D { return th.Wrap(gtx, 13, i18n.T("host.agenthint"), th.P.TextSec) })
 	default:
 		items = append(items, func(gtx C) D {
-			e.pass.Label = i18n.T("host.password")
+			e.pass.Label = i18n.T("host.passwordask")
 			return e.pass.Layout(gtx, th)
 		})
 	}
@@ -302,6 +324,22 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 					return Fill(gtx, func(gtx C) D { return th.Text(gtx, 15, i18n.T("hosts.favorite"), th.P.Text, false) })
 				}),
 				rigid(func(gtx C) D { return toggle(gtx, th, &e.fav) }),
+			)
+		},
+		func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				spacerW(2),
+				flexed(1, func(gtx C) D {
+					return Fill(gtx, func(gtx C) D {
+						return th.Col(gtx,
+							rigid(func(gtx C) D { return th.Text(gtx, 15, i18n.T("host.critical"), th.P.Text, false) }),
+							spacerH(2),
+							rigid(func(gtx C) D { return th.Wrap(gtx, 13, i18n.T("host.critical.sub"), th.P.TextSec) }),
+						)
+					})
+				}),
+				spacerW(12),
+				rigid(func(gtx C) D { return toggle(gtx, th, &e.critical) }),
 			)
 		},
 		func(gtx C) D {

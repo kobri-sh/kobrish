@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"strconv"
 	"sync"
@@ -38,9 +39,12 @@ type Server struct {
 	// RealShell serves bash on a pseudo-terminal instead of the echo shell
 	// (manual testing; see TestServe).
 	RealShell bool
+	// Env is added to the environment of remote commands.
+	Env []string
 
 	mu         sync.Mutex
 	kex        []string // see SetKeyExchanges
+	change     func(*ssh.ServerConfig)
 	authorized []ssh.PublicKey
 	ln         net.Listener
 }
@@ -107,6 +111,13 @@ func (s *Server) SetKeyExchanges(kex ...string) {
 	s.mu.Unlock()
 }
 
+// Change edits the settings new connections get.
+func (s *Server) Change(f func(*ssh.ServerConfig)) {
+	s.mu.Lock()
+	s.change = f
+	s.mu.Unlock()
+}
+
 // Authorize allows key to log in.
 func (s *Server) Authorize(key ssh.PublicKey) {
 	s.mu.Lock()
@@ -119,6 +130,11 @@ func (s *Server) handle(c net.Conn, cfg *ssh.ServerConfig) {
 	if kex := s.kex; kex != nil {
 		cc := *cfg
 		cc.KeyExchanges = kex
+		cfg = &cc
+	}
+	if s.change != nil {
+		cc := *cfg
+		s.change(&cc)
 		cfg = &cc
 	}
 	s.mu.Unlock()
@@ -222,7 +238,14 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			r.Reply(true, nil)
 			c := exec.Command("sh", "-c", cmd)
 			c.Dir = s.Root
+			c.Env = append(os.Environ(), s.Env...)
 			c.Stdout, c.Stderr = ch, ch.Stderr()
+			if in, err := c.StdinPipe(); err == nil { // c.Stdin would make Run wait for the client's end of file
+				go func() {
+					io.Copy(in, ch)
+					in.Close()
+				}()
+			}
 			code := 0
 			if err := c.Run(); err != nil {
 				code = 1

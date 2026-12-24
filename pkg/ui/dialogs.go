@@ -512,6 +512,11 @@ func (u *UI) confirm(title, msg, ok string, danger bool, onOK func()) {
 	}})
 }
 
+// info shows something longer than a toast can hold.
+func (u *UI) info(title, msg string) {
+	u.openModal(&Dialog{Title: title, Message: msg, Buttons: []DialogBtn{{Label: i18n.T("action.close"), Kind: btnFilled}}})
+}
+
 func (u *UI) prompt(title, label, initial, ok string, ltr bool, onOK func(string)) {
 	f := newField(label, true)
 	f.LTR = ltr
@@ -535,22 +540,25 @@ func (u *UI) prompt(title, label, initial, ok string, ltr bool, onOK func(string
 	}})
 }
 
-// askHostKey shows the host key question once those before it are answered:
-// several new servers may be connecting at the same time. One whose
-// connection was given up meanwhile (ctx) isn't asked.
-func (u *UI) askHostKey(ctx context.Context, req sshx.HostKeyRequest, reply chan<- bool) {
-	if u.keyAsk != nil && u.modal == Modal(u.keyAsk) {
-		u.keyWait = append(u.keyWait, func() { u.askHostKey(ctx, req, reply) })
+// askConn shows a question of a connection that is being made (host key,
+// password) once those before it are answered: a second dialog would take the
+// place of the first and leave its connection waiting. While the app is locked
+// it waits too. ctx ends when nobody needs the answer any more.
+func (u *UI) askConn(ctx context.Context, show func()) {
+	again := func() { u.askConn(ctx, show) }
+	if u.locked || u.keyAsk != nil && u.modal == Modal(u.keyAsk) {
+		u.keyWait = append(u.keyWait, again)
 		return
 	}
 	if ctx.Err() != nil {
-		u.nextHostKey()
+		u.nextAsk()
 		return
 	}
-	u.showHostKeyDialog(req, reply)
+	u.keyShow = again
+	show()
 }
 
-func (u *UI) nextHostKey() {
+func (u *UI) nextAsk() {
 	if len(u.keyWait) == 0 {
 		return
 	}
@@ -559,13 +567,59 @@ func (u *UI) nextHostKey() {
 	ask()
 }
 
+type passwordAnswer struct {
+	pw string
+	ok bool
+}
+
+// showLoginDialog asks for the password of a server that has none saved. It is
+// kept in memory only, for reconnects (Session.typedPw).
+func (u *UI) showLoginDialog(h store.Host, again bool, reply chan<- passwordAnswer) {
+	answered := false
+	answer := func(pw string, ok bool) {
+		if !answered {
+			answered = true
+			reply <- passwordAnswer{pw, ok}
+			u.post(u.nextAsk)
+		}
+	}
+	d := passwordDialog(i18n.F("login.title", h.Title()), i18n.T("login.msg"), i18n.F("login.password", h.User), answer)
+	if again {
+		d.Fields[0].Err = i18n.T("root.wrong")
+	}
+	u.keyAsk = d
+	u.openModal(d)
+}
+
+// passwordDialog asks for a password. answer may be called more than once; only
+// the first one counts.
+func passwordDialog(title, msg, label string, answer func(pw string, ok bool)) *Dialog {
+	f := newField(label, true)
+	f.Secret, f.LTR = true, true
+	f.Editor.InputHint = key.HintPassword
+	return &Dialog{Title: title, Message: msg, Icon: icSecurity, Fields: []*Field{f}, NoDismiss: true,
+		OnDismiss: func() { answer("", false) },
+		Buttons: []DialogBtn{
+			{Label: i18n.T("action.cancel"), Kind: btnText, Action: func(*Dialog) bool { answer("", false); return true }},
+			{Label: i18n.T("root.go"), Kind: btnFilled, Action: func(*Dialog) bool {
+				pw := f.Editor.Text() // as it is: spaces count
+				if pw == "" {
+					f.Err = i18n.T("err.required")
+					return false
+				}
+				answer(pw, true)
+				return true
+			}},
+		}}
+}
+
 func (u *UI) showHostKeyDialog(req sshx.HostKeyRequest, reply chan<- bool) {
 	answered := false
 	answer := func(ok bool) {
 		if !answered {
 			answered = true
 			reply <- ok
-			u.post(u.nextHostKey) // later: this dialog is still being closed
+			u.post(u.nextAsk) // later: this dialog is still being closed
 		}
 	}
 	d := &Dialog{NoDismiss: true, Wide: true, OnDismiss: func() { answer(false) }}

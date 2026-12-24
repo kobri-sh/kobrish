@@ -617,6 +617,9 @@ func (u *UI) sessionMenu() {
 	}})
 	if u.active != nil {
 		s := u.active
+		if s.connected() {
+			m.Items = append(m.Items, MenuItem{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.openServices(s) }})
+		}
 		if h, ok := u.data.Host(s.Host.ID); ok {
 			ic, label := favItem(h.Favorite)
 			m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Action: func() { u.setFavorite(h.ID, !h.Favorite) }})
@@ -767,7 +770,7 @@ func (u *UI) topSearch(gtx C) {
 			switch u.page {
 			case PageHome:
 				h.tab = 1
-			case PageTerminal, PageKeys, PageTunnels, PageFavorites, PageTransfers, PageSettings:
+			case PageTerminal, PageKeys, PageTunnels, PageFavorites, PageTransfers, PageSettings, PageServices, PageService:
 				h.tab = 1
 				u.navigateRoot(PageHome)
 				u.shell.searchPage = PageHome

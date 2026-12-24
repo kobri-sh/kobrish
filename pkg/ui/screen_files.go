@@ -56,6 +56,10 @@ func (u *UI) copyText(gtx C, s string) {
 }
 
 func (f *filesScreen) Layout(gtx C, u *UI) D {
+	return u.underCritical(gtx, u.active, func(gtx C) D { return f.layoutPage(gtx, u) })
+}
+
+func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 	s := u.active
 	if f.pickHost.Clicked(gtx) {
 		u.pickHost(i18n.T("files.connectto"), func(h storeHost) { u.connect(h, nil) })
@@ -679,13 +683,18 @@ type kindIcon struct {
 func (k kindIcon) Layout(gtx C, _ color.NRGBA) D { return fileIcon(gtx, k.th, k.k, 40) }
 
 func (u *UI) confirmDelete(b *Browser, es []sftpx.Entry) {
-	if !u.data.Settings.ConfirmDelete {
+	critical := b.sess != nil && u.critical(b.sess)
+	if !u.data.Settings.ConfirmDelete && !critical {
 		b.remove(es)
 		return
 	}
 	msg := i18n.F("files.deletemsg1", es[0].Name)
 	if len(es) > 1 {
 		msg = i18n.Plural("files.deletemsg", len(es))
+	}
+	if critical {
+		u.confirmTyped(i18n.T("files.deletetitle"), msg, i18n.T("action.delete"), b.sess.Host.Title(), func() { b.remove(es) })
+		return
 	}
 	u.confirm(i18n.T("files.deletetitle"), msg, i18n.T("action.delete"), true, func() { b.remove(es) })
 }

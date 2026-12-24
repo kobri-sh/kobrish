@@ -73,6 +73,16 @@ Press **Save & connect**.
 
 ![The Add server form](guide/en-03-add-server.png)
 
+### Important servers
+
+Turn on **Important server** in the form for one where a mistake is costly. A red bar then shows over its files and
+terminals, and KobriSH asks more:
+
+- Deleting its files, or the server itself from KobriSH, needs the server's name typed.
+- Pasting several lines into its terminal shows them first, since each could run as a command.
+
+It doesn't watch what you type: a command such as `rm` in the terminal runs as always.
+
 ### The first connection
 
 The first time you connect to a server, KobriSH shows **Unknown server** with the server's fingerprint. Check
@@ -138,6 +148,16 @@ the latency (the time a message takes to get there and back). Its terminal page 
 
 If a server can't be reached, its card shows **Retry** and **Edit**, so you can fix the address or password.
 
+### Services
+
+**Services** (in a server's menu, and in the terminal's) lists what runs on a Linux server with systemd: failed services
+first, then the running ones. Open one to **Start**, **Stop** or **Restart** it and to read the last 200 lines of its log;
+the terminal icon follows the log live. Starting and stopping use `sudo`, as saving a system file
+does.
+
+KobriSH warns you before stopping a service your own connection may depend on, such as `ssh`. On phones this is part of
+[KobriSH Pro](#on-phones-kobrish-pro).
+
 **Moving around**
 
 - **Computer:** the bar at the side leads to Home, Terminals, SFTP Browser, Key Manager, Tunnels, Favorites
@@ -201,6 +221,13 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
   run.
 
 ![A text file in the built-in editor](guide/en-09-editor.png)
+
+**System files.** If you aren't allowed to change a file, **Save with sudo?** appears. KobriSH asks for your sudo
+password each time and never keeps it. The file keeps its owner and permissions, and the old text stays beside it in a
+hidden file such as `.nginx.conf.20260105-101500.bak`, which you can delete. This needs `sudo` on the server and an
+account that may use it.
+
+If somebody else saved the file while you had it open, KobriSH asks before replacing what they wrote.
 
 ### The transfer queue
 
@@ -379,12 +406,13 @@ stays safe even from future quantum computers.
 
 ### On phones: KobriSH Pro
 
-On a computer everything is free. On a phone, **KobriSH Pro** unlocks three things; the rest is free:
+On a computer everything is free. On a phone, **KobriSH Pro** unlocks four things; the rest is free:
 
 | | Without Pro | With Pro |
 |---|---|---|
 | Sync between devices | Free for 30 days from your first sync | Yes |
 | [Categories](#categories) | One plain list | Yes |
+| [Services](#services) | No | Yes |
 | Servers connected at the same time | 5 | Any number |
 
 You pick the amount (from US$2.99), paid once through the app store, and every amount unlocks the same Pro for good.

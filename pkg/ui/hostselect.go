@@ -275,7 +275,11 @@ func (u *UI) deleteHosts(hosts []store.Host) {
 			names = append(names, i18n.F("hosts.andmore", len(hosts)-i))
 			break
 		}
-		names = append(names, "• "+i18n.Keep(h.Title()))
+		name := "• " + i18n.Keep(h.Title())
+		if h.Critical {
+			name = i18n.Dots(name, i18n.T("host.critical"))
+		}
+		names = append(names, name)
 	}
 	msg := i18n.Plural("hosts.deletemany", len(hosts)) + "\n" + strings.Join(names, "\n") + "\n\n" + i18n.T("hosts.deletetoo")
 	title := i18n.T("hosts.deletetitles")
@@ -285,7 +289,7 @@ func (u *UI) deleteHosts(hosts []store.Host) {
 	if u.data.Sync.On() {
 		msg += " " + i18n.T("hosts.deletesync")
 	}
-	u.confirm(title, msg, i18n.T("action.delete"), true, func() {
+	del := func() {
 		for _, h := range hosts {
 			u.data.DeleteHost(h.ID)
 			for _, s := range slices.Clone(u.sessions) {
@@ -296,7 +300,12 @@ func (u *UI) deleteHosts(hosts []store.Host) {
 		}
 		u.hostSel.clear()
 		u.save()
-	})
+	}
+	if i := slices.IndexFunc(hosts, func(h store.Host) bool { return h.Critical }); i >= 0 {
+		u.confirmTyped(title, msg, i18n.T("action.delete"), hosts[i].Title(), del)
+		return
+	}
+	u.confirm(title, msg, i18n.T("action.delete"), true, del)
 	u.modal.(*Dialog).NoEnter = true
 }
 

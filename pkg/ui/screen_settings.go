@@ -548,9 +548,13 @@ func (es *editorScreen) open(u *UI, b *Browser, e sftpx.Entry) {
 func (es *editorScreen) dirty() bool { return !es.loading && es.err == "" && es.ed.Text() != es.orig }
 
 func (es *editorScreen) Layout(gtx C, u *UI) D {
+	return u.underCritical(gtx, es.b.sess, func(gtx C) D { return es.layoutPage(gtx, u) })
+}
+
+func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 	th := u.th
 	if es.saveBtn.Clicked(gtx) && es.dirty() && !es.saving {
-		es.save(u)
+		es.save(u, false)
 	}
 	for {
 		ev, ok := gtx.Event(keyFilterSave())
@@ -558,7 +562,7 @@ func (es *editorScreen) Layout(gtx C, u *UI) D {
 			break
 		}
 		if isPress(ev) && es.dirty() && !es.saving {
-			es.save(u)
+			es.save(u, false)
 		}
 	}
 	sub := es.e.Path
@@ -632,34 +636,6 @@ func (es *editorScreen) Layout(gtx C, u *UI) D {
 			})
 		}),
 	)
-}
-
-func (es *editorScreen) save(u *UI) {
-	es.saving = true
-	text := es.ed.Text()
-	f, p, gen := es.b.fs, es.e.Path, es.gen
-	go func() {
-		w, err := f.OpenWrite(p, false)
-		if err == nil {
-			_, err = io.WriteString(w, text)
-			if cerr := w.Close(); err == nil {
-				err = cerr
-			}
-		}
-		u.post(func() {
-			if gen != es.gen {
-				return
-			}
-			es.saving = false
-			if err != nil {
-				u.toastErr(i18n.F("err.op", es.e.Name, errText(err)))
-				return
-			}
-			es.orig = text
-			u.toastMsg(i18n.F("edit.saved", es.e.Name))
-			es.b.refreshSoon()
-		})
-	}()
 }
 
 func ptr[T any](v T) *T { return &v }
