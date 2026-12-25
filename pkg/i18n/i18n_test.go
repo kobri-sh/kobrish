@@ -147,7 +147,7 @@ func TestNoOrphanArabic(t *testing.T) {
 func TestPluralArabic(t *testing.T) {
 	Set(Arabic)
 	defer Set(English)
-	cases := map[int]string{1: "عنصر واحد", 2: "عنصران", 5: "5 عناصر", 11: "11 عنصر", 103: "103 عناصر"}
+	cases := map[int]string{1: "عنصر واحد", 2: "عنصران", 5: "5 عناصر", 11: "11 عنصرًا", 103: "103 عناصر"}
 	for n, want := range cases {
 		if got := Plural("files.items", n); got != want {
 			t.Errorf("Plural(%d) = %q, want %q", n, got, want)
