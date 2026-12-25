@@ -53,7 +53,7 @@ The [user guide](docs/user-guide.md) explains every screen with pictures, and li
 | Ubuntu / Debian | [kobrish_1.0.0-beta-5_amd64.deb](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish_1.0.0-beta-5_amd64.deb) | `sudo apt install ./<file>.deb` |
 | Fedora / openSUSE | [kobrish-1.0.0-beta-5.x86_64.rpm](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-1.0.0-beta-5.x86_64.rpm) | `sudo dnf install ./<file>.rpm` |
 | Other Linux | [kobrish-v1.0.0-beta-5-linux-amd64.tar.gz](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-v1.0.0-beta-5-linux-amd64.tar.gz) | Unpack and run `./install.sh` (or just `./kobrish`) |
-| macOS | [kobrish-v1.0.0-beta-1-macos.dmg](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-1/kobrish-v1.0.0-beta-1-macos.dmg) | Open it and drag the app to Applications |
+| macOS | [kobrish-v1.0.0-beta-5-macos.dmg](https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-v1.0.0-beta-5-macos.dmg) | Open it and drag the app to Applications |
 
 Windows and macOS may warn you the first time, because the beta isn't signed yet. On Windows choose **More info**,
 then **Run anyway**; on macOS allow it under **System Settings > Privacy & Security**.
