@@ -1,7 +1,7 @@
 # Builds the Mac app and adds it to the GitHub release that release.yml publishes for the same tag.
 #
-# An Apple silicon and an Intel Mac are asked for at the same time; both make the same universal app. The first
-# one done adds it, the other one then has nothing to do.
+# Two kinds of Apple silicon and two of Intel Macs are asked for at the same time; all make the same universal
+# app. The first one done adds it, the others then have nothing to do.
 #
 # Often GitHub has no Mac free and gives up after 15 minutes. To try again, push the released commit to the
 # branch release-macos (delete the branch first if it is already there). Never push the tag again for
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15-intel]
+        os: [macos-26, macos-15, macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.os }}
     env: {GH_TOKEN: "${{ github.token }}"}
     steps:
@@ -71,7 +71,7 @@ jobs:
             n=$((n+1)); [ $n -lt 40 ] || { echo "::error::no release $tag"; exit 1; }
             sleep 30
           done
-          # Without --clobber: only the first of the two Macs gets its .dmg in.
+          # Without --clobber: only the first of the Macs gets its .dmg in.
           if ! gh release upload "$tag" out/*.dmg; then
             gh release view "$tag" --json assets -q '.assets[].name' | grep '\.dmg$'
             exit 0
