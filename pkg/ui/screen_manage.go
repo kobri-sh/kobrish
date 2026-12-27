@@ -120,16 +120,27 @@ type keysScreen struct {
 	bar          appBarState
 	list         widget.List
 	fab, gen, im widget.Clickable
-	more         map[string]*widget.Clickable
+	more         map[string]*moreBtn
 }
 
-func (k *keysScreen) btn(id string) *widget.Clickable {
+// moreBtn is the ⋮ button of a card; a right-click on the card does the same.
+type moreBtn struct {
+	widget.Clickable
+	ctx bool
+}
+
+func (b *moreBtn) asked(gtx C) bool {
+	right := rightClicked(gtx, &b.ctx)
+	return b.Clicked(gtx) || right
+}
+
+func (k *keysScreen) btn(id string) *moreBtn {
 	if k.more == nil {
-		k.more = map[string]*widget.Clickable{}
+		k.more = map[string]*moreBtn{}
 	}
 	b, ok := k.more[id]
 	if !ok {
-		b = new(widget.Clickable)
+		b = new(moreBtn)
 		k.more[id] = b
 	}
 	return b
@@ -164,12 +175,14 @@ func (k *keysScreen) Layout(gtx C, u *UI) D {
 	for _, key := range u.data.Keys {
 		key := key
 		more := k.btn(key.ID)
-		if more.Clicked(gtx) {
+		if more.asked(gtx) {
 			u.keyMenu(key)
 		}
 		items = append(items, func(gtx C) D {
-			return listCard(gtx, th, nil, icKey, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE0A40E, 0}, key.Name,
-				key.Type+"  "+key.Fingerprint, true, func(gtx C) D { return iconButton(gtx, th, more, icMore, th.P.TextSec) })
+			return contextArea(gtx, &more.ctx, func(gtx C) D {
+				return listCard(gtx, th, nil, icKey, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE0A40E, 0}, key.Name,
+					key.Type+"  "+key.Fingerprint, true, func(gtx C) D { return iconButton(gtx, th, &more.Clickable, icMore, th.P.TextSec) })
+			})
 		})
 	}
 	sub := "" // the empty page says it already
@@ -436,7 +449,7 @@ type tunnelsScreen struct {
 
 type tunRowW struct {
 	sw   widget.Bool
-	more widget.Clickable
+	more moreBtn
 }
 
 func (t *tunnelsScreen) row(id string) *tunRowW {
@@ -475,7 +488,7 @@ func (t *tunnelsScreen) Layout(gtx C, u *UI) D {
 				u.stopTunnel(tn.ID)
 			}
 		}
-		if r.more.Clicked(gtx) {
+		if r.more.asked(gtx) {
 			u.tunnelMenu(tn)
 		}
 		host, _ := u.data.Host(tn.HostID)
@@ -504,11 +517,13 @@ func (t *tunnelsScreen) Layout(gtx C, u *UI) D {
 			)
 		}
 		items = append(items, func(gtx C) D {
-			return listCardW(gtx, th, nil, icSwap, [2]uint32{0xE5F0FA, 0x182A3A}, [2]uint32{0x3A8DD6, 0}, tunnelName(tn), sub, func(gtx C) D {
-				return th.Row(gtx, layout.Middle,
-					rigid(func(gtx C) D { return toggle(gtx, th, &r.sw) }),
-					rigid(func(gtx C) D { return iconButton(gtx, th, &r.more, icMore, th.P.TextSec) }),
-				)
+			return contextArea(gtx, &r.more.ctx, func(gtx C) D {
+				return listCardW(gtx, th, nil, icSwap, [2]uint32{0xE5F0FA, 0x182A3A}, [2]uint32{0x3A8DD6, 0}, tunnelName(tn), sub, func(gtx C) D {
+					return th.Row(gtx, layout.Middle,
+						rigid(func(gtx C) D { return toggle(gtx, th, &r.sw) }),
+						rigid(func(gtx C) D { return iconButton(gtx, th, &r.more.Clickable, icMore, th.P.TextSec) }),
+					)
+				})
 			})
 		})
 	}
@@ -637,11 +652,7 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 		rows = append(rows,
 			rigid(func(gtx C) D {
 				return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D {
-					return th.Row(gtx, layout.Start,
-						flexed(2, func(gtx C) D { return bindAddr.Layout(gtx, th) }),
-						spacerW(10),
-						flexed(1, func(gtx C) D { return bindPort.Layout(gtx, th) }),
-					)
+					return th.fields(gtx, []float32{2, 1}, bindAddr, bindPort)
 				})
 			}),
 			rigid(func(gtx C) D {
@@ -649,11 +660,7 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 					return D{}
 				}
 				return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D {
-					return th.Row(gtx, layout.Start,
-						flexed(2, func(gtx C) D { return tHost.Layout(gtx, th) }),
-						spacerW(10),
-						flexed(1, func(gtx C) D { return tPort.Layout(gtx, th) }),
-					)
+					return th.fields(gtx, []float32{2, 1}, tHost, tPort)
 				})
 			}),
 			rigid(func(gtx C) D {
@@ -720,14 +727,14 @@ type favoritesScreen struct {
 	list  widget.List
 	hosts map[string]*hostRowW
 	marks map[string]*widget.Clickable
-	more  map[string]*widget.Clickable
+	more  map[string]*moreBtn
 	cats  catState
 }
 
 func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 	th := u.th
 	if f.hosts == nil {
-		f.hosts, f.marks, f.more = map[string]*hostRowW{}, map[string]*widget.Clickable{}, map[string]*widget.Clickable{}
+		f.hosts, f.marks, f.more = map[string]*hostRowW{}, map[string]*widget.Clickable{}, map[string]*moreBtn{}
 	}
 	u.hostSelClicks(gtx, u.chosenHosts())
 	var items []layout.Widget
@@ -765,14 +772,14 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 			}
 			more, ok := f.more[bm.ID]
 			if !ok {
-				more = new(widget.Clickable)
+				more = new(moreBtn)
 				f.more[bm.ID] = more
 			}
 			host, _ := u.data.Host(bm.HostID)
 			if click.Clicked(gtx) {
 				u.browse(host, bm.Path)
 			}
-			if more.Clicked(gtx) {
+			if more.asked(gtx) {
 				u.openModal(&Menu{Title: bm.Name, Subtitle: bm.Path, Items: []MenuItem{
 					{Icon: icDelete, Label: i18n.T("files.removefav"), Danger: true, Action: func() {
 						u.data.ToggleBookmark(bm.HostID, bm.Path, bm.Name)
@@ -781,8 +788,10 @@ func (f *favoritesScreen) Layout(gtx C, u *UI) D {
 				}})
 			}
 			items = append(items, func(gtx C) D {
-				return listCard(gtx, th, click, icFolder, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE9B940, 0}, bm.Name,
-					host.Title()+" : "+bm.Path, false, func(gtx C) D { return iconButton(gtx, th, more, icMore, th.P.TextSec) })
+				return contextArea(gtx, &more.ctx, func(gtx C) D {
+					return listCard(gtx, th, click, icFolder, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE9B940, 0}, bm.Name,
+						host.Title()+" : "+bm.Path, false, func(gtx C) D { return iconButton(gtx, th, &more.Clickable, icMore, th.P.TextSec) })
+				})
 			})
 		}
 	}

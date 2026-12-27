@@ -156,7 +156,7 @@ func iconButton(gtx C, th *Theme, click *widget.Clickable, ic Icon, c color.NRGB
 // tipButton is an icon button whose meaning label shows as a tooltip.
 func tipButton(gtx C, th *Theme, click *widget.Clickable, ic Icon, icon, target unit.Dp, c color.NRGBA, label string) D {
 	dims := iconButtonSized(gtx, th, click, ic, icon, target, c)
-	tooltip(gtx, th, click, dims.Size, label)
+	tooltip(gtx, th, click, dims.Size, label, false)
 	return dims
 }
 
@@ -181,8 +181,9 @@ func (t *Theme) tipFrame() {
 // tooltip shows label under a button of the given size once the pointer has rested on it,
 // on top of everything (op.Defer). Waiting costs one frame, not one per pointer move. The
 // label lines up with the button's end, where toolbars are, so it stays in the window.
-// Touch screens have no pointer to rest, so no tooltips.
-func tooltip(gtx C, th *Theme, click *widget.Clickable, size image.Point, label string) {
+// Touch screens have no pointer to rest, so no tooltips. atStart lines it up with the button's
+// start, for one at the window's start edge.
+func tooltip(gtx C, th *Theme, click *widget.Clickable, size image.Point, label string, atStart bool) {
 	if th.Touch || label == "" || !click.Hovered() || click.Pressed() {
 		return
 	}
@@ -204,7 +205,7 @@ func tooltip(gtx C, th *Theme, click *widget.Clickable, size image.Point, label 
 	})
 	call := m.Stop()
 	x := size.X - dims.Size.X
-	if th.RTL {
+	if th.RTL != atStart {
 		x = 0
 	}
 	m = op.Record(gtx.Ops)
@@ -373,15 +374,15 @@ func fab(gtx C, th *Theme, click *widget.Clickable, ic Icon) D {
 }
 
 // ring draws the storage ring with a teal→blue gradient arc.
-func ring(gtx C, th *Theme, frac float32, size, thick unit.Dp, center layout.Widget) D {
+func ring(gtx C, th *Theme, frac float32, size, thick unit.Dp, from, to color.NRGBA, center layout.Widget) D {
 	s := gtx.Dp(size)
 	w := float32(gtx.Dp(thick))
 	r := float32(s)/2 - w/2
 	c := f32.Pt(float32(s)/2, float32(s)/2)
-	arc := func(from, sweep float64) clip.PathSpec {
+	arc := func(a, sweep float64) clip.PathSpec {
 		var p clip.Path
 		p.Begin(gtx.Ops)
-		p.MoveTo(f32.Pt(c.X+r*float32(math.Cos(from)), c.Y+r*float32(math.Sin(from))))
+		p.MoveTo(f32.Pt(c.X+r*float32(math.Cos(a)), c.Y+r*float32(math.Sin(a))))
 		p.ArcTo(c, c, float32(sweep))
 		return p.End()
 	}
@@ -410,18 +411,18 @@ func ring(gtx C, th *Theme, frac float32, size, thick unit.Dp, center layout.Wid
 		p.Close()
 		st := clip.Outline{Path: p.End()}.Op().Push(gtx.Ops)
 		paint.LinearGradientOp{
-			Stop1: f32.Pt(c.X, 0), Color1: th.P.RingA,
-			Stop2: f32.Pt(c.X, float32(s)), Color2: th.P.RingB,
+			Stop1: f32.Pt(c.X, 0), Color1: from,
+			Stop2: f32.Pt(c.X, float32(s)), Color2: to,
 		}.Add(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 		st.Pop()
 		// Round caps.
 		capR := int(w / 2)
-		fillCircle(gtx, image.Pt(int(c.X), int(c.Y-r)), capR, th.P.RingA)
+		fillCircle(gtx, image.Pt(int(c.X), int(c.Y-r)), capR, from)
 		end := start + sweep
 		ex, ey := c.X+r*float32(math.Cos(end)), c.Y+r*float32(math.Sin(end))
 		// Match the vertical gradient at the end point.
-		fillCircle(gtx, image.Pt(int(ex), int(ey)), capR, mix(th.P.RingA, th.P.RingB, ey/float32(s)))
+		fillCircle(gtx, image.Pt(int(ex), int(ey)), capR, mix(from, to, ey/float32(s)))
 	}
 	gtx.Constraints = layout.Exact(image.Pt(s, s))
 	layout.Center.Layout(gtx, center)

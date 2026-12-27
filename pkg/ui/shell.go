@@ -27,14 +27,17 @@ type shellState struct {
 	newConn    widget.Clickable
 	settings   widget.Clickable
 	sessBtn    widget.Clickable
-	dockBtn    widget.Clickable
+	dockStrip  widget.Clickable // the minimized panel
+	dockTitle  gesture.Click
 	dockOpen   bool
 	dockInit   bool
 	dockMax    bool         // terminal fills the content area
 	dockDrag   gesture.Drag // the edge between the page and the terminal
 	dockDragAt float32      // pointer position when the drag started
 	dockDragSz int          // panel size (px) when the drag started
-	dockOff    int          // the edge's offset in the content area last frame (px)
+	dockMoved  bool         // the pointer really moved: a click changes nothing
+	dockClick  time.Duration
+	dockOff    int // the edge's offset in the content area last frame (px)
 	search     *Field
 	searchPage Page // where the search was typed
 }
@@ -273,12 +276,18 @@ func (u *UI) layoutExpanded(gtx C) D {
 	if !u.shell.dockInit {
 		u.shell.dockOpen, u.shell.dockInit = true, true
 	}
-	if u.shell.dockBtn.Clicked(gtx) {
-		u.shell.dockOpen = !u.shell.dockOpen
+	if u.shell.dockStrip.Clicked(gtx) {
+		u.shell.dockOpen = true
+		if t := u.frontTerm(); t != nil {
+			t.RequestFocus(false)
+		}
 	}
 	u.launchLayout()
-	showDock := u.shell.dockOpen && u.page == PageFiles && u.active != nil &&
+	u.files.topGap = dockGap
+	// A maximized file pane has all the room, as a maximized terminal has.
+	hasDock := u.page == PageFiles && u.active != nil && !u.active.panes.maximized() &&
 		(u.active.connected() || len(u.active.Terms) > 0)
+	showDock := hasDock && u.shell.dockOpen
 	if !showDock {
 		u.shell.dockMax = false
 	}
@@ -293,10 +302,17 @@ func (u *UI) layoutExpanded(gtx C) D {
 					return vdivider(gtx, th)
 				}),
 				flexed(1, func(gtx C) D {
-					if !showDock {
-						return u.layoutPage(gtx, u.page)
+					page := func(gtx C) D { return u.layoutPage(gtx, u.page) }
+					switch {
+					case showDock:
+						page = u.layoutWithDock
+					case hasDock:
+						page = u.layoutWithStrip
 					}
-					return u.layoutWithDock(gtx)
+					if u.page == PageFiles && u.active != nil && u.active.Remote != nil && !u.shell.dockMax {
+						return u.underStats(gtx, showDock, page)
+					}
+					return page(gtx)
 				}),
 			)
 		}),
@@ -307,11 +323,64 @@ func (u *UI) layoutExpanded(gtx C) D {
 
 // Terminal panel sizes (dp).
 const (
-	dockMinW, dockDefW = 280, 460
+	dockMinW           = 280
 	dockMinH, dockDefH = 160, 300
 	dockGap            = 14
 	dockHandle         = 6 // drag area between the page and the panel
 )
+
+// underStats draws what belongs to the whole server, across the window: the
+// bar of an important one and the stats card. The files and the terminal are
+// below, side by side.
+func (u *UI) underStats(gtx C, dock bool, w layout.Widget) D {
+	f := &u.files
+	f.shared, f.statsH, f.topGap = true, 0, dockGap
+	defer func() { f.shared = false }()
+	return u.underCritical(gtx, u.active, func(gtx C) D {
+		h := gtx.Constraints.Max.Y // of the files
+		if dock && u.data.Settings.TermDock == "bottom" {
+			h -= u.dockSize(gtx, h, true)
+		}
+		if u.active.panes.maximized() || h < gtx.Dp(tinyH) {
+			return w(gtx)
+		}
+		low := h < gtx.Dp(cardH)
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			rigid(func(gtx C) D {
+				d := u.th.Inset(dockGap, dockGap, 0, dockGap).Layout(gtx, func(gtx C) D { return u.statsCard(gtx, u.active, true, low) })
+				f.statsH, f.topGap = d.Size.Y, 12
+				if h < gtx.Dp(roomyH) {
+					f.topGap = 8
+				}
+				return d
+			}),
+			flexed(1, w),
+		)
+	})
+}
+
+// dockSize is the size (px) of the terminal panel in total: the one the user
+// gave it, or at the side as wide as each file pane.
+func (u *UI) dockSize(gtx C, total int, bottom bool) int {
+	st := &u.data.Settings
+	if bottom {
+		size := min(gtx.Dp(dockDefH), total-gtx.Dp(minPaneH)) // the files stay visible in a low window
+		if st.TermDockHeight > 0 {
+			size = gtx.Dp(unit.Dp(st.TermDockHeight))
+		}
+		return max(gtx.Dp(dockMinH), min(size, total*3/4))
+	}
+	// Margins and the handle, then the other pane or its strip.
+	size, most := (total-gtx.Dp(dockHandle+dockGap+12+40))/2, total*60/100
+	if u.active != nil && u.active.panes == bothPanes {
+		size = (total - gtx.Dp(dockHandle+12)) / 3
+		most = min(most, total-gtx.Dp(dockHandle+2*dockGap+12+2*minPaneW))
+	}
+	if st.TermDockWidth > 0 {
+		size = gtx.Dp(unit.Dp(st.TermDockWidth))
+	}
+	return max(gtx.Dp(dockMinW), min(size, most))
+}
 
 // layoutWithDock draws the page and the terminal panel beside it (right) or
 // under it (bottom), or the terminal alone when maximized. The edge between
@@ -326,22 +395,19 @@ func (u *UI) layoutWithDock(gtx C) D {
 	}
 	axis := gesture.Horizontal
 	total := gtx.Constraints.Max.X
-	minSz, def, saved := gtx.Dp(dockMinW), gtx.Dp(dockDefW), st.TermDockWidth
 	if bottom {
 		axis = gesture.Vertical
 		total = gtx.Constraints.Max.Y
-		minSz, def, saved = gtx.Dp(dockMinH), gtx.Dp(dockDefH), st.TermDockHeight
 	}
-	size := def
-	if saved > 0 {
-		size = gtx.Dp(unit.Dp(saved))
+	size := u.dockSize(gtx, total, bottom)
+	save := func(dp int) {
+		if bottom {
+			st.TermDockHeight = dp
+		} else {
+			st.TermDockWidth = dp
+		}
+		size = u.dockSize(gtx, total, bottom)
 	}
-	maxSz := total * 3 / 4
-	if !bottom {
-		maxSz = total * 60 / 100
-	}
-	clampSz := func(v int) int { return max(minSz, min(v, maxSz)) }
-	size = clampSz(size)
 	// Dragging: the panel grows toward the page.
 	for {
 		ev, ok := u.shell.dockDrag.Update(gtx.Metric, gtx.Source, axis)
@@ -357,7 +423,13 @@ func (u *UI) layoutWithDock(gtx C) D {
 		pos += float32(u.shell.dockOff)
 		switch ev.Kind {
 		case pointer.Press:
-			u.shell.dockDragAt, u.shell.dockDragSz = pos, size
+			if u.shell.dockClick > 0 && ev.Time-u.shell.dockClick < doubleClick {
+				save(0) // twice: back to the size it had at first
+				u.shell.dockClick = 0
+			} else {
+				u.shell.dockClick = ev.Time
+			}
+			u.shell.dockDragAt, u.shell.dockDragSz, u.shell.dockMoved = pos, size, false
 		case pointer.Drag:
 			d := int(pos - u.shell.dockDragAt)
 			if !bottom && !th.RTL {
@@ -366,13 +438,12 @@ func (u *UI) layoutWithDock(gtx C) D {
 			if bottom {
 				d = -d
 			}
-			size = clampSz(u.shell.dockDragSz + d)
-			v := int(float32(size)/gtx.Metric.PxPerDp + 0.5)
-			if bottom {
-				st.TermDockHeight = v
-			} else {
-				st.TermDockWidth = v
+			if !u.shell.dockMoved && max(d, -d) < gtx.Dp(3) {
+				break
 			}
+			u.shell.dockMoved, u.shell.dockClick = true, 0
+			save(max(1, int(float32(u.shell.dockDragSz+d)/gtx.Metric.PxPerDp+0.5)))
+			save(int(float32(size)/gtx.Metric.PxPerDp + 0.5)) // within what is allowed
 		case pointer.Release, pointer.Cancel:
 			u.save()
 		}
@@ -412,7 +483,7 @@ func (u *UI) layoutWithDock(gtx C) D {
 		if bottom {
 			return th.Inset(0, dockGap, dockGap, dockGap).Layout(gtx, func(gtx C) D { return u.layoutTermDock(gtx) }) // top: the page's own margin
 		}
-		return th.Inset(dockGap, dockGap, dockGap, 0).Layout(gtx, func(gtx C) D { return u.layoutTermDock(gtx) })
+		return th.Inset(u.files.topGap, dockGap, dockGap, 0).Layout(gtx, func(gtx C) D { return u.layoutTermDock(gtx) })
 	}
 	if bottom {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -432,6 +503,71 @@ func (u *UI) layoutWithDock(gtx C) D {
 			return panel(gtx)
 		}),
 	)
+}
+
+// layoutWithStrip draws the page with the terminal panel minimized to a strip
+// where it was. What runs in it goes on.
+func (u *UI) layoutWithStrip(gtx C) D {
+	th := u.th
+	page := flexed(1, func(gtx C) D { return u.layoutPage(gtx, u.page) })
+	title := i18n.T("term.session")
+	if s := u.active; len(s.Terms) > 0 {
+		title = i18n.F("dock.title", s.tabLabel(s.Terms[s.ActiveTerm]))
+	}
+	strip := func(gtx C) D {
+		return pressable(gtx, th, &u.shell.dockStrip, 14, func(gtx C) D {
+			return box(gtx, 14, u.termColors().Bg, th.P.TermChromeBorder, func(gtx C) D {
+				gtx.Constraints.Min = gtx.Constraints.Max
+				icon := rigid(func(gtx C) D { return drawIcon(gtx, icTerminal, 18, th.P.TermChromeText) })
+				label := func(gtx C) D { return th.Text(gtx, 13, title, th.P.TermChromeText, true) }
+				if u.data.Settings.TermDock == "bottom" {
+					return th.Inset(0, 14, 0, 14).Layout(gtx, func(gtx C) D {
+						return th.Row(gtx, layout.Middle, icon, spacerW(8), flexed(1, label))
+					})
+				}
+				return layout.Inset{Top: 14, Bottom: 14}.Layout(gtx, func(gtx C) D {
+					return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, icon, spacerH(12),
+						flexed(1, func(gtx C) D { return sideways(gtx, label) }))
+				})
+			})
+		})
+	}
+	if u.data.Settings.TermDock == "bottom" {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, page, rigid(func(gtx C) D {
+			return th.Inset(0, dockGap, dockGap, dockGap).Layout(gtx, func(gtx C) D {
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(40)))
+				return strip(gtx)
+			})
+		}))
+	}
+	return th.Row(gtx, layout.Start, page, rigid(func(gtx C) D {
+		return th.Inset(u.files.topGap, dockGap, dockGap, 0).Layout(gtx, func(gtx C) D {
+			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Constraints.Max.Y))
+			return strip(gtx)
+		})
+	}))
+}
+
+// titleArea is a panel's title, on which a double-click maximizes and restores
+// (see doubleClicked).
+func titleArea(gtx C, c *gesture.Click, w layout.Widget) D {
+	d := w(gtx)
+	defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
+	c.Add(gtx.Ops)
+	return d
+}
+
+func doubleClicked(gtx C, c *gesture.Click) bool {
+	hit := false
+	for {
+		e, ok := c.Update(gtx.Source)
+		if !ok {
+			return hit
+		}
+		if e.Kind == gesture.KindClick && e.NumClicks == 2 {
+			hit = true
+		}
+	}
 }
 
 func (u *UI) desktopTopBar(gtx C) D {
@@ -477,9 +613,17 @@ func (u *UI) desktopTopBar(gtx C) D {
 		}
 	}
 	fill(gtx, image.Rect(0, 0, gtx.Constraints.Max.X, gtx.Dp(64)), th.P.Surface)
+	tabbed := len(u.sessions) > 1
 	return th.Inset(10, 14, 10, 16).Layout(gtx, func(gtx C) D {
+		right := flexed
+		if tabbed { // what the right side leaves is for the tabs
+			right = func(_ float32, w layout.Widget) layout.FlexChild { return rigid(w) }
+		}
 		return th.Row(gtx, layout.Middle,
 			flexed(1, func(gtx C) D {
+				if tabbed {
+					return th.Inset(0, 10, 0, 0).Layout(gtx, u.topTabs)
+				}
 				return th.Row(gtx, layout.Middle, rigid(func(gtx C) D {
 					return pressable(gtx, th, &u.shell.sessBtn, 10, func(gtx C) D {
 						return layout.Inset{Top: 6, Bottom: 6, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
@@ -492,9 +636,14 @@ func (u *UI) desktopTopBar(gtx C) D {
 				gtx.Constraints.Max.X = gtx.Dp(520)
 				return segmentedSmall(gtx, th, u.shell.topTabs[:], tabs, sel)
 			}),
-			flexed(1, func(gtx C) D {
+			right(1, func(gtx C) D {
 				return th.RowSpacing(gtx, layout.Middle, layout.SpaceStart,
-					rigid(func(gtx C) D { return button(gtx, th, &u.shell.newConn, btnOutline, icAdd, i18n.T("top.newconn")) }),
+					rigid(func(gtx C) D {
+						if tabbed && u.size.X < gtx.Dp(1700) {
+							return D{} // the tabs need the room; it is on the first page too
+						}
+						return button(gtx, th, &u.shell.newConn, btnOutline, icAdd, i18n.T("top.newconn"))
+					}),
 					spacerW(8),
 					rigid(func(gtx C) D {
 						gtx.Constraints.Max.X = gtx.Dp(200)
@@ -601,30 +750,25 @@ func sessStateText(s *Session) string {
 
 // sessionMenu switches or manages sessions.
 func (u *UI) sessionMenu() {
+	const most = 8
 	m := &Menu{Title: i18n.T("sess.title")}
-	for _, s := range u.sessions {
-		s := s
-		label := s.Host.Title() + " — " + sessStateText(s)
-		m.Items = append(m.Items, MenuItem{Icon: icServer, Label: label, Action: func() {
-			u.active = s
-			if s.State == sFailed || s.State == sClosed {
-				s.reopen()
-			}
-		}})
+	if n := len(u.sessions); n > 1 {
+		m.Items = append(m.Items, u.switchItem())
+	}
+	if len(u.sessions) <= most {
+		for _, s := range u.sessions {
+			m.Items = append(m.Items, MenuItem{Icon: icServer, Label: i18n.Dots(s.Host.Title(), sessStateText(s)), Selected: s == u.active, Action: func() {
+				if u.switchTo(s) && (s.State == sFailed || s.State == sClosed) {
+					s.reopen()
+				}
+			}})
+		}
 	}
 	m.Items = append(m.Items, MenuItem{Icon: icAdd, Label: i18n.T("sess.connectto"), Action: func() {
 		u.pickHost(i18n.T("sess.connectto"), func(h storeHost) { u.connect(h, nil) })
 	}})
 	if u.active != nil {
-		s := u.active
-		if s.connected() {
-			m.Items = append(m.Items, MenuItem{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.openServices(s) }})
-		}
-		if h, ok := u.data.Host(s.Host.ID); ok {
-			ic, label := favItem(h.Favorite)
-			m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Action: func() { u.setFavorite(h.ID, !h.Favorite) }})
-		}
-		m.Items = append(m.Items, MenuItem{Icon: icPower, Label: i18n.F("sess.disconnect", s.Host.Title()), Danger: true, Action: s.close})
+		m.Items = append(m.Items, u.serverItems(u.active)...)
 	}
 	u.openModal(m)
 }
@@ -655,8 +799,14 @@ func (u *UI) statusBar(gtx C) D {
 	if n > 0 {
 		parts = append(parts, i18n.F("status.transfers", n, i18n.Rate(rate)))
 	}
-	if len(u.tunnels) > 0 {
-		parts = append(parts, i18n.Plural("status.tunnels", len(u.tunnels)))
+	tuns := 0 // of the server the line is about
+	for _, rt := range u.tunnels {
+		if rt.sess == u.active {
+			tuns++
+		}
+	}
+	if tuns > 0 {
+		parts = append(parts, i18n.Plural("status.tunnels", tuns))
 	}
 	txt := ""
 	for i, p := range parts {
@@ -711,8 +861,11 @@ func (u *UI) layoutToast(gtx C) {
 	bottom := unit.Dp(24)
 	if u.class == compact && !fullScreenPage(u.page) {
 		bottom = 96
-		if u.page == PageFiles && u.active != nil && !u.active.onLocal && !u.phoneSelecting() {
-			bottom = 152 // above the terminal button
+		if u.page == PageFiles && u.active != nil && (!u.active.onLocal || u.clip != nil) && !u.phoneSelecting() {
+			bottom = 152 // above the terminal button or the paste bar
+			if u.active.Remote != nil && (!u.active.connected() || u.active.waiting()) {
+				bottom += 78 // and the bar about the lost connection
+			}
 		}
 	}
 	if u.class == expanded {

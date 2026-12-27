@@ -132,15 +132,21 @@ type Settings struct {
 	// Terminal colours chosen by the user, as "#RRGGBB" or "#RRGGBBAA": background,
 	// text, cursor, selection, selected text, then the 16 ANSI colours. A missing or
 	// empty entry keeps the default (gnome-terminal's).
-	TermPalette    []string `json:"term_palette,omitempty"`
-	ShowHidden     bool     `json:"show_hidden"`
-	KeepAliveSec   int      `json:"keepalive_sec"`
-	AutoLockMin    int      `json:"auto_lock_min"`
-	DownloadDir    string   `json:"download_dir,omitempty"`
-	ScrollbackRows int      `json:"scrollback_rows"`
-	ConfirmDelete  bool     `json:"confirm_delete"`
-	Parallel       int      `json:"parallel_transfers"`
-	StatsInterval  int      `json:"stats_interval_sec"`
+	TermPalette  []string `json:"term_palette,omitempty"`
+	ShowHidden   bool     `json:"show_hidden"`
+	KeepAliveSec int      `json:"keepalive_sec"`
+	AutoLockMin  int      `json:"auto_lock_min"`
+	DownloadDir  string   `json:"download_dir,omitempty"` // the one chosen last
+	// Desktop: downloads go to DownloadDir without asking where to.
+	DownloadAuto   bool `json:"download_auto,omitempty"`
+	ScrollbackRows int  `json:"scrollback_rows"`
+	ConfirmDelete  bool `json:"confirm_delete"`
+	// Desktop: a folder opens with one click instead of two.
+	OneClick bool `json:"one_click_open,omitempty"`
+	// The server's disk, memory and CPU as the large card, not one line.
+	StatsOpen     bool `json:"stats_open,omitempty"`
+	Parallel      int  `json:"parallel_transfers"`
+	StatsInterval int  `json:"stats_interval_sec"`
 	// Desktop terminal panel: "" or "right", or "bottom"; sizes in dp, 0 = default.
 	TermDock       string `json:"term_dock,omitempty"`
 	TermDockWidth  int    `json:"term_dock_width,omitempty"`
@@ -437,6 +443,11 @@ type Prefs struct {
 	ProReminded bool `json:"pro_reminded,omitempty"`
 	// BioOffered: the app asked whether to unlock with the fingerprint.
 	BioOffered bool `json:"bio_offered,omitempty"`
+	// WinW and WinH are the desktop window's size in dp when it isn't
+	// maximized (0 = the usual one). The window closed last decides.
+	WinW   int  `json:"win_w,omitempty"`
+	WinH   int  `json:"win_h,omitempty"`
+	WinMax bool `json:"win_max,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }

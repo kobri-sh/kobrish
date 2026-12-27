@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -43,8 +44,9 @@ type Session struct {
 	Remote *Browser
 	// onLocal: of the two file panes, the local one was used last (desktop) or
 	// is the one shown (phones).
-	onLocal bool
-	panes   paneView
+	onLocal  bool
+	panes    paneView
+	panesWas paneView // before one was maximized
 	// launched: the file page has shown this server once (launchLayout).
 	// shellAsked: a shell was opened, or is being opened.
 	launched, shellAsked bool
@@ -64,15 +66,24 @@ type Session struct {
 	// this session, in UnixNano. The poller only runs while it is recent.
 	// statsIdle is true while the connection has none; a new connection gets
 	// a new one, so the last poller of the old one can't touch it.
-	statsSeen atomic.Int64
-	statsIdle *atomic.Bool
-	cancel    context.CancelFunc
-	retries   int         // automatic reconnect attempts since the last drop
-	parked    atomic.Bool // closed in the background on purpose (park.go)
-	after     []func(*Session)
-	typedPw   string // the password asked for at connect, never saved
+	statsSeen   atomic.Int64
+	statsIdle   *atomic.Bool
+	cancel      context.CancelFunc
+	retries     int         // automatic reconnect attempts since the last drop
+	parked      atomic.Bool // closed in the background on purpose (park.go)
+	after       []func(*Session)
+	lostTunnels []string // IDs of the tunnels that ran when the connection was lost
+	typedPw     string   // the password asked for at connect, never saved
 
-	open, termBtn, closeBtn, retry, favBtn, editBtn widget.Clickable
+	// Its tab (switcher.go).
+	used           uint64 // when it was in front last, counted by serverTabs.seq
+	pinned         bool
+	copying        atomic.Int32 // pastes under way that read or write here
+	tabSel, tabCls widget.Clickable
+	tabCtx         bool
+
+	open, termBtn, menuBtn, closeBtn, retry, favBtn, editBtn widget.Clickable
+	cardCtx                                                  bool // its card, for right-clicks
 }
 
 type termTab struct {
@@ -84,6 +95,7 @@ type termTab struct {
 	ctx      bool      // right-click area
 	held     bool      // a long press opened the menu; its release isn't a click
 	lastTap  time.Time // for double-clicks
+	prompts  int64     // prompts the file list has followed (follow.go)
 }
 
 // tabLabel is what a terminal tab is called: the name given to it, else the
@@ -418,7 +430,11 @@ func (s *Session) onClosed(err error) {
 	}
 	if wasConnected {
 		if !s.lostShown() {
-			s.u.toastMsg(i18n.F("conn.closed", s.Host.Title()))
+			msg := i18n.F("conn.closed", s.Host.Title())
+			if n := s.u.downCount(); n > 2 {
+				msg = i18n.Plural("conn.manyclosed", n)
+			}
+			s.u.toastMsg(msg)
 		}
 		s.retries = 0
 		s.scheduleReconnect()
@@ -475,6 +491,66 @@ func (u *UI) retryDropped() {
 // waiting reports that the server of a connected session doesn't answer, and
 // the connection is kept because it may yet (sshx.Config.Patient).
 func (s *Session) waiting() bool { return s.connected() && s.Conn.Silent() }
+
+// browseEdited is browse for a server whose settings were just saved. A connection that is still
+// open was made with the old ones: going on with it would look as if the new login worked.
+func (u *UI) browseEdited(h store.Host) {
+	i := slices.IndexFunc(u.sessions, func(s *Session) bool {
+		return s.Host.ID == h.ID && s.connected() && !sameLogin(s.Host, h)
+	})
+	if i < 0 {
+		u.browse(h, "")
+		return
+	}
+	s, msg := u.sessions[i], i18n.T("relogin.msg")
+	if !sameServer(s.Host, h) {
+		msg = i18n.T("relogin.moved")
+	}
+	u.confirm(i18n.T("relogin.title"), i18n.F("relogin.now", i18n.Keep(s.Host.Label()))+"\n"+msg, i18n.T("relogin.ok"), false, func() {
+		if u.hasSession(s) && s.connected() {
+			s.relogin()
+		}
+		u.browse(h, "")
+	})
+}
+
+// relogin connects again with the settings saved now, in place of the open connection.
+func (s *Session) relogin() {
+	go s.Conn.Close()
+	s.Conn, s.State = nil, sClosed
+	s.retries, s.retrying, s.typedPw = 0, false, ""
+	s.reconnect()
+}
+
+// followHost takes over what a sync or another window changed about the server of s. The login
+// stays the one it is connected with, until the next connection. A device that joins a sync gets
+// the other's IDs, so a server that is gone is looked for by its address, but for one that is
+// open itself: a server may be saved twice.
+func (s *Session) followHost() {
+	u := s.u
+	h, ok := u.data.Host(s.Host.ID)
+	if !ok {
+		i := slices.IndexFunc(u.data.Hosts, func(h store.Host) bool {
+			return sameServer(h, s.Host) && !slices.ContainsFunc(u.sessions, func(o *Session) bool { return o.Host.ID == h.ID })
+		})
+		if i < 0 {
+			return // deleted: it stays as it was until it is closed
+		}
+		h = u.data.Hosts[i]
+	}
+	old := s.Host
+	s.Host = h
+	for _, o := range u.opened {
+		if o.hostID == old.ID {
+			o.hostID = h.ID
+		}
+	}
+	s.Host.Addr, s.Host.Port, s.Host.User = old.Addr, old.Port, old.User
+	s.Host.Auth, s.Host.Password, s.Host.StartDir = old.Auth, old.Password, old.StartDir
+	if _, ok := u.data.Key(old.KeyID); ok {
+		s.Host.KeyID = old.KeyID // else the same key under its new ID
+	}
+}
 
 // giveUp replaces a connection that doesn't answer with a new one.
 func (s *Session) giveUp() {
@@ -625,6 +701,9 @@ func (s *Session) close() {
 	// Drop the emulators and listing now: widgets from the last frame can
 	// keep the Session itself reachable for a while.
 	s.Terms, s.ActiveTerm = nil, 0
+	if u.clip != nil && u.clip.from == s.Remote {
+		u.clip = nil
+	}
 	s.Remote = nil
 	for id, rt := range u.tunnels {
 		if rt.sess == s {
@@ -636,17 +715,19 @@ func (s *Session) close() {
 	if s.Conn != nil {
 		go s.Conn.Close()
 	}
-	out := u.sessions[:0]
+	// A new list: loops over the old one go on, and nothing keeps s reachable.
+	out := make([]*Session, 0, len(u.sessions))
 	for _, x := range u.sessions {
 		if x != s {
 			out = append(out, x)
 		}
 	}
 	u.sessions = out
+	u.tabs.forget(s)
 	if u.active == s {
 		u.active = nil
-		if len(out) > 0 {
-			u.active = out[len(out)-1]
+		if len(out) > 0 { // back to the one used before
+			u.active = slices.MaxFunc(out, func(a, b *Session) int { return cmp.Compare(a.used, b.used) })
 		}
 	}
 }
@@ -659,7 +740,9 @@ func (s *Session) openTerminal(dir string, show bool) {
 // openTerminalWith is openTerminal for a tab that starts by running cmd.
 func (s *Session) openTerminalWith(dir, cmd string, show bool) {
 	s.startShell(dir, cmd, func(t *term.Terminal) {
-		s.u.active = s
+		if s.u.active != s {
+			return // another server was chosen meanwhile: stay there
+		}
 		if show {
 			s.u.showTerminal()
 		}
@@ -951,6 +1034,9 @@ func (s *Session) closeTerm(i int) {
 func (u *UI) showTerminal() {
 	if u.class == expanded {
 		u.shell.dockOpen = true
+		if u.active != nil && u.active.panes.maximized() { // make room for it
+			u.active.panes = u.active.panesWas
+		}
 		if u.page != PageFiles && u.page != PageTerminal {
 			u.navigate(PageFiles)
 		}
@@ -976,9 +1062,10 @@ func (u *UI) startTunnel(tn store.Tunnel) {
 		if _, running := u.tunnels[tn.ID]; running {
 			return
 		}
+		conn := s.Conn
 		spec := sshx.TunnelSpec{Kind: tn.Kind, BindAddr: tn.BindAddr, BindPort: tn.BindPort,
 			TargetHost: tn.TargetHost, TargetPort: tn.TargetPort}
-		t, err := sshx.StartTunnel(s.Conn, spec)
+		t, err := sshx.StartTunnel(conn, spec)
 		if sshx.AddrInUse(err) {
 			// Likely: an auto-start tunnel of a server open in two windows.
 			u.toastMsg(i18n.F("tun.inuse", tunnelTitle(tn), tn.BindPort))
@@ -995,6 +1082,15 @@ func (u *UI) startTunnel(tn store.Tunnel) {
 			u.post(func() {
 				if rt, ok := u.tunnels[tn.ID]; ok && rt.t == t {
 					delete(u.tunnels, tn.ID)
+					select {
+					case <-conn.Done(): // the connection was lost: it comes back with it
+						s.lostTunnels = append(s.lostTunnels, tn.ID)
+						if s.connected() {
+							u.autoStartTunnels(s)
+						}
+						return
+					default:
+					}
 					if err := t.Err(); err != nil {
 						u.toastErr(i18n.F("tun.stopped", tunnelTitle(tn), errText(err)))
 					}
@@ -1011,9 +1107,13 @@ func (u *UI) stopTunnel(id string) {
 	}
 }
 
+// autoStartTunnels starts the tunnels that s starts with, and those that ran
+// when its connection was lost.
 func (u *UI) autoStartTunnels(s *Session) {
+	lost := s.lostTunnels
+	s.lostTunnels = nil
 	for _, tn := range u.data.Tunnels {
-		if tn.AutoStart && tn.HostID == s.Host.ID {
+		if tn.HostID == s.Host.ID && (tn.AutoStart || slices.Contains(lost, tn.ID)) {
 			u.startTunnel(tn)
 		}
 	}

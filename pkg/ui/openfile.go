@@ -2,10 +2,12 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,10 +68,42 @@ func (u *UI) canOpen(e sftpx.Entry) bool {
 	return !(e.Exec && filepath.Ext(e.Name) == "" && !isEditable(e))
 }
 
-// openEntry opens a file in the system's default app for its type. Without
-// one (phones, programs) it's the built-in editor for text, or the file's menu.
+// quickText is the largest file that a double-click opens in the built-in
+// editor, which lays out all of the text after every key. Large logs are better
+// off in another app; the menu still offers the editor.
+const quickText = 256 << 10
+
+// isText reports a file that people read and change as text, going by its name.
+// Pictures, office documents and unknown types belong to other apps.
+func isText(e sftpx.Entry) bool {
+	if !isEditable(e) || e.Size > quickText {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(e.Name))
+	k, _ := sftpx.Classify(e.Name, 0, false) // by name alone: on some disks every file is executable
+	switch k {
+	case sftpx.KindScript, sftpx.KindCode, sftpx.KindConfig:
+		return true
+	case sftpx.KindLog:
+		return !slices.Contains([]string{".gz", ".xz", ".bz2", ".zst"}, ext)
+	case sftpx.KindSecret:
+		return ext != ".p12"
+	case sftpx.KindDoc:
+		return slices.Contains([]string{"", ".md", ".txt", ".rst"}, ext)
+	case sftpx.KindFile:
+		return slices.Contains([]string{"", ".bak", ".old", ".orig", ".dist", ".sample", ".example", ".tmpl"}, ext)
+	}
+	return false
+}
+
+// openEntry opens a file: text in the built-in editor, the rest in the system's
+// app for its type. Without one (phones, programs) it's the editor if the file
+// can be text at all, or the file's menu.
 func (u *UI) openEntry(b *Browser, e sftpx.Entry) {
 	switch {
+	case isText(e):
+		u.editorScr.open(u, b, e)
+		u.editorScr.guessed = true
 	case u.canOpen(e):
 		u.openExternal(b, e)
 	case isEditable(e):
@@ -79,11 +113,18 @@ func (u *UI) openEntry(b *Browser, e sftpx.Entry) {
 	}
 }
 
+// ErrNoApp is Platform.OpenFile's answer when no app opens the file.
+var ErrNoApp = errors.New("no app opens this file")
+
 func (u *UI) openExternal(b *Browser, e sftpx.Entry) {
 	show := func(p string) {
-		if err := u.plat.OpenFile(p); err != nil {
-			u.toastErr(i18n.F("open.failed", e.Name, errText(err)))
-		}
+		go func() { // it waits a moment to see whether an app takes the file
+			err := u.plat.OpenFile(p)
+			if err == nil {
+				return
+			}
+			u.post(func() { u.toastErr(i18n.F("open.failed", e.Name, errText(err))) })
+		}()
 	}
 	if b.sess == nil {
 		show(e.Path)

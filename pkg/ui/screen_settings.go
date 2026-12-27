@@ -4,6 +4,9 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -33,7 +36,7 @@ type settingsScreen struct {
 	paletteReset                                widget.Clickable
 	fontDec, fontInc, parDec, parInc            widget.Clickable
 	kaDec, kaInc                                widget.Clickable
-	hidden, confirmDel                          widget.Bool
+	hidden, confirmDel, oneClick, dlAuto        widget.Bool
 	dlDir, changePw, lockNow, knownHosts, about widget.Clickable
 	resetApp, syncRow, proRow, privacy          widget.Clickable
 	updateRow, checkNow                         widget.Clickable
@@ -154,6 +157,16 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 	s.confirmDel.Value = st.ConfirmDelete
 	if s.confirmDel.Update(gtx) {
 		st.ConfirmDelete = s.confirmDel.Value
+		u.save()
+	}
+	s.oneClick.Value = st.OneClick
+	if s.oneClick.Update(gtx) {
+		st.OneClick = s.oneClick.Value
+		u.save()
+	}
+	s.dlAuto.Value = st.DownloadAuto
+	if s.dlAuto.Update(gtx) {
+		st.DownloadAuto = s.dlAuto.Value
 		u.save()
 	}
 	if s.dlDir.Clicked(gtx) && u.plat.ChooseFolder != nil {
@@ -327,6 +340,12 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 			)
 		},
 	}
+	if !u.mobile() {
+		items = append(items, rowW(i18n.T("set.oneclick"), i18n.T("set.oneclick.sub"), func(gtx C) D { return toggle(gtx, th, &s.oneClick) }))
+	}
+	if !u.mobile() {
+		items = append(items, rowW(i18n.T("set.dlauto"), i18n.T("set.dlauto.sub"), func(gtx C) D { return toggle(gtx, th, &s.dlAuto) }))
+	}
 	if u.plat.ChooseFolder != nil && !u.mobile() {
 		items = append(items, clickRow(&s.dlDir, i18n.T("set.downloads"), i18n.Keep(u.downloadDir())))
 	}
@@ -381,7 +400,7 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 	items = append(items,
 		func(gtx C) D {
 			return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
-				return button(gtx, th, &s.resetApp, btnDangerText, icDelete, i18n.T("lock.reset.title"))
+				return button(gtx, th, &s.resetApp, btnDangerText, icDelete, i18n.T("lock.reset.ok"))
 			})
 		},
 	)
@@ -479,8 +498,8 @@ func (u *UI) knownHostsMenu() {
 	m := &Menu{Title: i18n.T("set.knownhosts"), Subtitle: i18n.T("set.knownhosts.tap")}
 	for _, k := range u.data.KnownHosts {
 		k := k
-		m.Items = append(m.Items, MenuItem{Icon: icFingerpr, Label: k.Host + "  " + shortFP(k.Fingerprint), Action: func() {
-			u.confirm(i18n.T("set.forget"), i18n.F("set.forgetmsg", k.Host), i18n.T("set.forget"), true, func() {
+		m.Items = append(m.Items, MenuItem{Icon: icFingerpr, Label: i18n.Keep(k.Host), Action: func() {
+			u.confirm(i18n.T("set.forget"), i18n.F("set.forgetmsg", k.Host)+"\n\n"+i18n.Keep(k.Fingerprint), i18n.T("set.forget"), true, func() {
 				u.data.DeleteKnownHost(k.Host)
 				u.save()
 			})
@@ -506,14 +525,18 @@ type editorScreen struct {
 	err     string
 	gen     int
 	menu    editMenu
+	cur     editText
+	find    editFind
+	guessed bool // opened with a double-click: another app may know it better
 	focus   bool // put the caret in the text once it is loaded (desktop)
 }
 
 func (es *editorScreen) open(u *UI, b *Browser, e sftpx.Entry) {
 	es.b, es.e, es.err, es.loading = b, e, "", true
+	es.guessed = false
 	es.gen++
 	gen := es.gen
-	es.ed = widget.Editor{}
+	es.ed, es.cur, es.find.on = widget.Editor{}, editText{}, false
 	es.focus = !u.mobile()
 	es.ed.SetText("")
 	u.navigate(PageEditor)
@@ -537,6 +560,10 @@ func (es *editorScreen) open(u *UI, b *Browser, e sftpx.Entry) {
 				es.err = i18n.T("edit.toolarge")
 			case !utf8.Valid(data):
 				es.err = i18n.T("edit.binary")
+				if es.guessed && u.page == PageEditor && u.modal == nil && u.over == nil && !u.locked && u.canOpen(e) && !e.Exec {
+					u.goBack() // its name looked like text
+					u.openExternal(b, e)
+				}
 			default:
 				es.orig = string(data)
 				es.ed.SetText(es.orig)
@@ -545,7 +572,53 @@ func (es *editorScreen) open(u *UI, b *Browser, e sftpx.Entry) {
 	}()
 }
 
-func (es *editorScreen) dirty() bool { return !es.loading && es.err == "" && es.ed.Text() != es.orig }
+// indent is the Tab key: it indents the selected lines, or types one step at
+// the caret.
+func (es *editorScreen) indent() {
+	text := []rune(es.ed.Text())
+	step := indentStep(es.e.Name, string(text))
+	from, to := es.ed.Selection()
+	from, to = min(from, to), max(from, to)
+	if from >= len(text) || !slices.Contains(text[from:to], '\n') {
+		es.ed.Insert(step)
+		return
+	}
+	for from > 0 && text[from-1] != '\n' {
+		from--
+	}
+	if text[to-1] == '\n' {
+		to-- // nothing of the last line is selected
+	}
+	lines := strings.Split(string(text[from:to]), "\n")
+	for i, l := range lines {
+		if strings.TrimSpace(l) != "" {
+			lines[i] = step + l
+		}
+	}
+	block := strings.Join(lines, "\n")
+	es.ed.SetCaret(to, from)
+	es.ed.Insert(block)
+	es.ed.SetCaret(from+utf8.RuneCountInString(block), from)
+}
+
+// indentStep is what one press of Tab adds: what the file's first indented
+// line begins with, else a tab, which YAML doesn't allow.
+func indentStep(name, text string) string {
+	for l := range strings.Lines(text) {
+		switch n := len(l) - len(strings.TrimLeft(l, " ")); {
+		case l[0] == '\t':
+			return "\t"
+		case n >= 2 && n <= 8 && strings.TrimSpace(l) != "" && l[n] != '*': // not a comment's " * "
+			return l[:n]
+		}
+	}
+	if ext := strings.ToLower(filepath.Ext(name)); ext == ".yaml" || ext == ".yml" {
+		return "  "
+	}
+	return "\t"
+}
+
+func (es *editorScreen) dirty() bool { return !es.loading && es.err == "" && es.text() != es.orig }
 
 func (es *editorScreen) Layout(gtx C, u *UI) D {
 	return u.underCritical(gtx, es.b.sess, func(gtx C) D { return es.layoutPage(gtx, u) })
@@ -564,6 +637,18 @@ func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 		if isPress(ev) && es.dirty() && !es.saving {
 			es.save(u, false)
 		}
+	}
+	for { // Shift+Tab still leaves the text
+		ev, ok := gtx.Event(key.Filter{Focus: &es.ed, Name: key.NameTab})
+		if !ok {
+			break
+		}
+		if isPress(ev) && !es.saving {
+			es.indent()
+		}
+	}
+	if !es.loading && es.err == "" {
+		es.findKeys(gtx)
 	}
 	sub := es.e.Path
 	if es.dirty() {
@@ -593,6 +678,14 @@ func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 						if es.loading || es.err != "" {
 							return D{}
 						}
+						return th.Inset(0, 6, 0, 0).Layout(gtx, func(gtx C) D {
+							return tipButton(gtx, th, &es.find.btn, icSearch, 22, 40, th.P.TextSec, i18n.T("tip.find"))
+						})
+					}),
+					rigid(func(gtx C) D {
+						if es.loading || es.err != "" {
+							return D{}
+						}
 						kind := btnTonal
 						if es.dirty() {
 							kind = btnFilled
@@ -607,6 +700,15 @@ func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 			})
 		}),
 		rigid(func(gtx C) D { return divider(gtx, th) }),
+		rigid(func(gtx C) D {
+			if es.loading || es.err != "" || !es.find.on {
+				return D{}
+			}
+			return th.Col(gtx,
+				rigid(func(gtx C) D { return es.layoutFind(gtx, th) }),
+				rigid(func(gtx C) D { return divider(gtx, th) }),
+			)
+		}),
 		flexed(1, func(gtx C) D {
 			switch {
 			case es.loading:
@@ -627,12 +729,7 @@ func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 					es.focus = false
 					gtx.Execute(key.FocusCmd{Tag: &es.ed})
 				}
-				e := material.Editor(th.Theme, &es.ed, "")
-				e.Font.Typeface = th.Mono
-				e.TextSize = 14
-				e.Color = th.P.Text
-				e.SelectionColor = withAlpha(th.P.Primary, 0x50)
-				return es.menu.Layout(gtx, th, &es.ed, false, e.Layout)
+				return es.layoutText(gtx, th)
 			})
 		}),
 	)
@@ -692,7 +789,7 @@ func (s *settingsScreen) paletteGrid(gtx C, u *UI) D {
 						dims := pressable(gtx, th, &s.palette[i], 10, func(gtx C) D {
 							return layout.UniformInset(3).Layout(gtx, func(gtx C) D { return swatch(gtx, th, cols.ANSI[i-palANSI], size) })
 						})
-						tooltip(gtx, th, &s.palette[i], dims.Size, palName(i))
+						tooltip(gtx, th, &s.palette[i], dims.Size, palName(i), false)
 						return dims
 					})
 				}))

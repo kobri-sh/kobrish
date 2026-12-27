@@ -103,7 +103,7 @@ func TestOpenInDefaultApp(t *testing.T) {
 		return sftpx.Entry{}
 	}
 	cfg := entry("config.yaml")
-	u.openEntry(b, cfg)
+	u.openExternal(b, cfg)
 	var tmp string
 	if !pump(t, u, 5*time.Second, func() bool {
 		select {
@@ -147,8 +147,8 @@ func TestOpenInDefaultApp(t *testing.T) {
 	}
 }
 
-// TestDoubleClickOpens clicks like a person: one click selects, two open the
-// file, and a double-click on a folder only enters it.
+// TestDoubleClickOpens clicks like a person: one click selects, two open a
+// file or folder, and a third falls on nothing in the new folder.
 func TestDoubleClickOpens(t *testing.T) {
 	e, s, w, h := desktopEnv(t)
 	u, b := e.u, s.Remote
@@ -171,12 +171,12 @@ func TestDoubleClickOpens(t *testing.T) {
 	for y := 150 * e.scale; y < float32(h)*.9 && fileY == 0; y += 10 * e.scale {
 		click(y)
 		switch {
-		case b.Path == dir && dirY == 0:
+		case b.selected[dir] && dirY == 0:
 			dirY = y
 		case b.selected[cfg]:
 			fileY = y
 		}
-		if b.Path != start {
+		if b.Path != start { // the path above the files
 			b.open(start)
 			e.settle(w, h, 300*time.Millisecond, nil)
 		}
@@ -191,16 +191,22 @@ func TestDoubleClickOpens(t *testing.T) {
 	}
 	click(fileY)
 	click(fileY)
-	if !pump(t, u, 5*time.Second, func() bool { return len(opened) == 1 }) {
-		t.Fatal("a double-click did not open the file")
+	if !pump(t, u, 5*time.Second, func() bool { return u.page == PageEditor && u.editorScr.orig != "" }) {
+		t.Fatal("a double-click did not open the file in the editor")
 	}
-	if len(b.selected) != 0 {
-		t.Errorf("left selected: %v", b.selected)
+	u.goBack()
+	e.settle(w, h, 100*time.Millisecond, nil)
+	if len(b.selected) != 1 || !b.selected[cfg] {
+		t.Errorf("selected: %v", b.selected)
+	}
+	click(dirY)
+	if b.Path != start || !b.selected[dir] {
+		t.Fatalf("one click on a folder: path=%s selected=%v", b.Path, b.selected)
 	}
 	click(dirY)
 	e.settle(w, h, 100*time.Millisecond, nil)
 	click(dirY)
-	if b.Path != dir || len(b.selected) != 0 || len(opened) != 1 {
+	if b.Path != dir || len(b.selected) != 0 || len(opened) != 0 {
 		t.Errorf("folder double-click: path=%s selected=%v", b.Path, b.selected)
 	}
 }

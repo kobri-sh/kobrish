@@ -270,7 +270,11 @@ func TestSelectionButtons(t *testing.T) {
 		if got := u.phoneSelecting(); got != (size.X == w) {
 			t.Errorf("%v: phoneSelecting=%v", size, got)
 		}
-		if n := len(b.selActions()); n != 3 {
+		more := 0 // copy and cut, which a desktop has in the menu
+		if size.X == w {
+			more = 2
+		}
+		if n := len(b.selActions()); n != 3+more {
 			t.Errorf("%d actions for one file", n)
 		}
 		for _, c := range []func(){b.renBtn.Click, b.delBtn.Click} {
@@ -284,7 +288,7 @@ func TestSelectionButtons(t *testing.T) {
 		}
 		b.selAllBtn.Click()
 		e.frame(size.X, size.Y)
-		if !b.allSelected() || len(b.selActions()) != 2 {
+		if !b.allSelected() || len(b.selActions()) != 2+more {
 			t.Errorf("%v: select all: %d of %d, %d actions", size, len(b.selected), len(b.view), len(b.selActions()))
 		}
 		b.closeSel.Click()

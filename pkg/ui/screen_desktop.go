@@ -3,6 +3,8 @@ package ui
 import (
 	"image"
 	"image/color"
+	"strings"
+	"time"
 
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -11,7 +13,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"strings"
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/sftpx"
@@ -23,17 +24,22 @@ import (
 // files keep the space. Below tinyH the stats line goes too.
 const (
 	roomyH   = 640
+	cardH    = 480 // below it there is only room for the stats line
 	tinyH    = 330
 	minPaneH = 250 // what the panes keep when the queue is unfolded
 
+	minPaneW    = 240 // what the terminal leaves each of two panes
 	narrowPaneW = 440 // below this a pane's buttons don't fit beside its title
 )
 
-// layoutDualPane is the desktop SFTP page: ring card, remote and local panes,
+// layoutDualPane is the desktop SFTP page: remote and local panes,
 // and the transfer queue.
 func (u *UI) layoutDualPane(gtx C, f *filesScreen, s *Session) D {
 	th := u.th
-	h := gtx.Constraints.Max.Y
+	// The height with the stats above, so that opening them moves no toolbar,
+	// and not what the "connection lost" bar leaves of it: a drop must not move
+	// the rows under the pointer.
+	h := f.pageH + f.statsH
 	tight := h < gtx.Dp(roomyH)
 	gap := unit.Dp(12)
 	if tight {
@@ -50,19 +56,8 @@ func (u *UI) layoutDualPane(gtx C, f *filesScreen, s *Session) D {
 		}
 		return flexed(1, func(gtx C) D { return u.pane(gtx, b, tight) })
 	}
-	return th.Inset(14, 14, 14, 14).Layout(gtx, func(gtx C) D {
+	return th.Inset(f.topGap, 14, 14, 14).Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			rigid(func(gtx C) D {
-				switch {
-				case view.maximized():
-					return D{}
-				case !tight:
-					return layout.Inset{Bottom: gap}.Layout(gtx, func(gtx C) D { return u.ringCard(gtx, s, true) })
-				case h >= gtx.Dp(tinyH):
-					return layout.Inset{Bottom: gap}.Layout(gtx, func(gtx C) D { return u.statsLine(gtx, s) })
-				}
-				return D{}
-			}),
 			flexed(1, func(gtx C) D {
 				switch view {
 				case maxRemote:
@@ -70,7 +65,14 @@ func (u *UI) layoutDualPane(gtx C, f *filesScreen, s *Session) D {
 				case maxLocal:
 					return u.pane(gtx, u.local, tight)
 				}
-				return th.Row(gtx, layout.Start, side(s.Remote, u.local), spacerW(12), side(u.local, s.Remote))
+				both := func(gtx C) D {
+					return th.Row(gtx, layout.Start, side(s.Remote, u.local), spacerW(12), side(u.local, s.Remote))
+				}
+				if view != bothPanes || u.local == nil {
+					u.drag.stop()
+					return both(gtx)
+				}
+				return u.dragPanes(gtx, s.Remote, u.local, both)
 			}),
 			rigid(func(gtx C) D {
 				if len(u.queue.Jobs()) == 0 {
@@ -83,27 +85,97 @@ func (u *UI) layoutDualPane(gtx C, f *filesScreen, s *Session) D {
 	})
 }
 
-// statsLine is the stats card on one line.
-func (u *UI) statsLine(gtx C, s *Session) D {
+// diskColor turns red when the disk is nearly full.
+func diskColor(th *Theme, pct float64) color.NRGBA {
+	if pct >= 90 {
+		return th.P.Danger
+	}
+	return th.P.Primary
+}
+
+// statsCard shows the server's disk, memory and CPU on one line; a click opens
+// the large card and closes it. low: there is only room for the line.
+func (u *UI) statsCard(gtx C, s *Session, wide, low bool) D {
+	if low {
+		return u.statsLine(gtx, s, false)
+	}
+	set, click := &u.data.Settings, &u.files.stats
+	if click.Clicked(gtx) {
+		set.StatsOpen = !set.StatsOpen
+		u.save()
+		gtx.Execute(op.InvalidateCmd{}) // the rest of this frame was laid out for the old height
+	}
+	return pressable(gtx, u.th, click, 16, func(gtx C) D {
+		if set.StatsOpen {
+			return u.ringCard(gtx, s, wide)
+		}
+		return u.statsLine(gtx, s, true)
+	})
+}
+
+// statsLine is the stats card on one line, with an arrow when it can be opened.
+func (u *UI) statsLine(gtx C, s *Session, arrow bool) D {
 	th := u.th
 	s.watchStats(gtx.Now)
 	st := s.Stats
-	bar, sep := unit.Dp(64), unit.Dp(26)
-	if gtx.Constraints.Max.X < gtx.Dp(820) {
-		bar, sep = 28, 14
+	cpu := max(-1, st.CPUPercent)
+	disk := -1.0
+	if st.DiskTotal > 0 {
+		disk = st.DiskPercent()
 	}
-	item := func(label string, frac float32) layout.FlexChild {
+	mem := st.MemPercent()
+	if !st.Valid {
+		disk, mem, cpu = -1, -1, -1
+	}
+	bar := func(gtx C, pct float64, height unit.Dp, c color.NRGBA) D {
+		return progressBar(gtx, th, float32(max(0, pct)/100), height, c)
+	}
+	full := diskColor(th, disk)
+	end := rigid(func(gtx C) D {
+		if !arrow {
+			return D{}
+		}
+		return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
+	})
+	if gtx.Constraints.Max.X < gtx.Dp(560) {
+		item := func(label string, pct float64, c color.NRGBA) layout.FlexChild {
+			val := "—"
+			if pct >= 0 {
+				val = itoa(int(pct+0.5)) + "%"
+			}
+			return flexed(1, func(gtx C) D {
+				return th.Inset(0, 14, 0, 0).Layout(gtx, func(gtx C) D {
+					return th.Col(gtx,
+						rigid(func(gtx C) D { return th.Text(gtx, 12, label+" "+val, th.P.Text, false) }),
+						spacerH(5),
+						rigid(func(gtx C) D { return bar(gtx, pct, 4, c) }),
+					)
+				})
+			})
+		}
+		return card(gtx, th, func(gtx C) D {
+			return th.Inset(9, 8, 10, 14).Layout(gtx, func(gtx C) D {
+				return th.Row(gtx, layout.Middle,
+					item(i18n.T("ring.short.disk"), disk, full), item(i18n.T("ring.short.ram"), mem, th.P.Primary), item(i18n.T("ring.short.cpu"), cpu, th.P.Primary), end)
+			})
+		})
+	}
+	barW, sep := unit.Dp(64), unit.Dp(26)
+	if gtx.Constraints.Max.X < gtx.Dp(820) {
+		barW, sep = 28, 14
+	}
+	item := func(label string, pct float64, c color.NRGBA) layout.FlexChild {
 		return rigid(func(gtx C) D {
 			return th.Inset(0, sep, 0, 0).Layout(gtx, func(gtx C) D {
 				return th.Row(gtx, layout.Middle,
 					rigid(func(gtx C) D { return th.Text(gtx, 12, label, th.P.Text, false) }),
 					rigid(func(gtx C) D {
-						if frac < 0 {
+						if pct < 0 {
 							return D{}
 						}
 						return th.Inset(0, 0, 0, 8).Layout(gtx, func(gtx C) D {
-							gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(bar))
-							return progressBar(gtx, th, frac, 5, th.P.Primary)
+							gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(barW))
+							return bar(gtx, pct, 5, c)
 						})
 					}),
 				)
@@ -112,15 +184,21 @@ func (u *UI) statsLine(gtx C, s *Session) D {
 	}
 	return card(gtx, th, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return th.Inset(7, 14, 7, 14).Layout(gtx, func(gtx C) D {
-			if !st.Valid {
-				return th.Text(gtx, 12, i18n.T("ring.loading"), th.P.TextSec, false)
-			}
+		return th.Inset(7, 10, 7, 14).Layout(gtx, func(gtx C) D {
+			gtx.Constraints.Min.Y = gtx.Dp(22)
 			return th.Row(gtx, layout.Middle,
-				item(diskText(st), float32(st.DiskPercent()/100)),
-				item(i18n.F("ring.ram", i18n.Size(int64(st.MemUsed)), i18n.Size(int64(st.MemTotal)), int(st.MemPercent()+0.5)), float32(st.MemPercent()/100)),
-				item(i18n.F("ring.cpu", cpuText(st), st.Load1), float32(max(0, st.CPUPercent)/100)),
-			)
+				flexed(1, func(gtx C) D {
+					return Fill(gtx, func(gtx C) D {
+						if !st.Valid {
+							return th.Text(gtx, 12, i18n.T("ring.loading"), th.P.TextSec, false)
+						}
+						return th.Row(gtx, layout.Middle,
+							item(diskText(st), disk, full),
+							item(i18n.F("ring.ram", i18n.Size(int64(st.MemUsed)), i18n.Size(int64(st.MemTotal)), int(mem+0.5)), mem, th.P.Primary),
+							item(i18n.F("ring.cpu", cpuText(st), st.Load1), cpu, th.P.Primary),
+						)
+					})
+				}), end)
 		})
 	})
 }
@@ -129,9 +207,16 @@ func (u *UI) statsLine(gtx C, s *Session) D {
 // the one that got the keyboard. Ctrl+L and the search box work on it.
 func (u *UI) watchPane(gtx C, b *Browser) {
 	for {
-		_, ok := gtx.Event(pointer.Filter{Target: &b.used, Kinds: pointer.Press})
+		ev, ok := gtx.Event(pointer.Filter{Target: &b.used, Kinds: pointer.Press})
 		if !ok {
 			break
+		}
+		if e, ok := ev.(pointer.Event); ok { // the side buttons of a mouse
+			if e.Buttons.Contain(pointer.ButtonQuaternary) {
+				b.goBack()
+			} else if e.Buttons.Contain(pointer.ButtonQuinary) {
+				b.goForward()
+			}
 		}
 		u.usePane(b)
 		if !b.pathEd.on {
@@ -156,6 +241,7 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 	}
 	u.watchPane(gtx, b)
 	u.fileKeys(gtx, b)
+	b.followShell(gtx)
 	remote := b.sess != nil
 	u.selectionClicks(gtx, b)
 	if b.ulBtn.Clicked(gtx) && remote {
@@ -168,11 +254,16 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 	if b.newBtn.Clicked(gtx) {
 		u.createMenu(b)
 	}
-	if b.sortBtn.Clicked(gtx) {
-		u.sortMenu(b)
+	if b.menuBtn.Clicked(gtx) || rightClicked(gtx, &b.blank) {
+		u.folderMenu(b)
 	}
-	if b.refresh.Clicked(gtx) {
-		b.reload()
+	if b.backBtn.Clicked(gtx) {
+		b.goBack()
+		b.focusPane()
+	}
+	if b.fwdBtn.Clicked(gtx) {
+		b.goForward()
+		b.focusPane()
 	}
 	if b.upBtn.Clicked(gtx) {
 		b.up()
@@ -208,11 +299,18 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 			fileTools = append(fileTools, iconBtn(true, a.click, a.icon, c, a.label))
 		}
 	}
+	can := func(places []place) color.NRGBA {
+		if len(places) == 0 {
+			return th.P.Border
+		}
+		return th.P.TextSec
+	}
 	listTools := []layout.FlexChild{
+		iconBtn(true, &b.backBtn, rtlMirror{icBack}, can(b.back), i18n.T("tip.back")),
+		iconBtn(true, &b.fwdBtn, rtlMirror{icForward}, can(b.fwd), i18n.T("tip.forward")),
 		iconBtn(true, &b.upBtn, icUp, th.P.TextSec, i18n.T("tip.up")),
-		iconBtn(true, &b.refresh, icRefresh, th.P.TextSec, i18n.T("action.refresh")),
-		iconBtn(true, &b.sortBtn, icSort, th.P.TextSec, i18n.T("sort.title")),
 		iconBtn(true, &b.newBtn, icAdd, th.P.TextSec, i18n.T("tip.new")),
+		iconBtn(true, &b.menuBtn, icMore, th.P.TextSec, i18n.T("tip.more")),
 	}
 	top, bottom := unit.Dp(12), unit.Dp(4)
 	if tight {
@@ -240,7 +338,11 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 					row := []layout.FlexChild{
 						lead,
 						spacerW(8),
-						flexed(1, func(gtx C) D { return Fill(gtx, func(gtx C) D { return th.Text(gtx, 15, title, th.P.Text, true) }) }),
+						flexed(1, func(gtx C) D {
+							return titleArea(gtx, &b.titleClick, func(gtx C) D {
+								return Fill(gtx, func(gtx C) D { return th.Text(gtx, 15, title, th.P.Text, true) })
+							})
+						}),
 					}
 					if tight && !narrow {
 						row = append(row, fileTools...)
@@ -315,16 +417,43 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 			flexed(1, func(gtx C) D {
 				view := b.view
 				if len(view) == 0 {
-					return u.listStatus(gtx, b)
+					return contextArea(gtx, &b.blank, func(gtx C) D {
+						u.listStatus(gtx, b)
+						return D{Size: gtx.Constraints.Max}
+					})
 				}
 				b.list.Axis = layout.Vertical
 				b.headRows = 0
-				return th.List(gtx, &b.list, len(view), func(gtx C, i int) D {
-					return u.tableRow(gtx, b, view[i])
+				used := 0
+				dims := th.List(gtx, &b.list, len(view), func(gtx C, i int) D {
+					d := u.tableRow(gtx, b, view[i])
+					used += d.Size.Y
+					return d
 				})
+				if p := b.list.Position; p.First == 0 && p.Count == len(view) && used < gtx.Constraints.Max.Y {
+					u.blankArea(gtx, b, image.Rect(0, used, gtx.Constraints.Max.X, gtx.Constraints.Max.Y))
+				}
+				return dims
 			}),
 		)
 	})
+}
+
+// blankArea is the space below the last file. A click there clears the
+// selection, and a right click opens the folder's menu.
+func (u *UI) blankArea(gtx C, b *Browser, r image.Rectangle) {
+	defer clip.Rect(r).Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &b.blankLeft)
+	event.Op(gtx.Ops, &b.blank)
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &b.blankLeft, Kinds: pointer.Press})
+		if !ok {
+			return
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonPrimary) && e.Modifiers == 0 && b.selecting() {
+			b.selected = map[string]bool{}
+		}
+	}
 }
 
 func smallButton(gtx C, th *Theme, click *widget.Clickable, ic Icon, label string, fg color.NRGBA) D {
@@ -363,12 +492,23 @@ func tableCols(gtx C) [4]float32 {
 	return colWeights
 }
 
+// sortCols are what the columns of the table sort by.
+var sortCols = [4]int{sftpx.SortName, sftpx.SortSize, sftpx.SortType, sftpx.SortDate}
+
+// sortArrow points up while a list goes from the smallest to the largest.
+func sortArrow(desc bool) Icon {
+	if desc {
+		return icExpand
+	}
+	return icCollapse{}
+}
+
 func (u *UI) tableHeader(gtx C, b *Browser) D {
 	th := u.th
 	labels := []string{i18n.T("col.name"), i18n.T("col.size"), i18n.T("col.type"), i18n.T("col.modified")}
 	for i := range labels {
 		if b.sortClick[i].Clicked(gtx) {
-			by := []int{sftpx.SortName, sftpx.SortSize, sftpx.SortType, sftpx.SortDate}[i]
+			by := sortCols[i]
 			if b.sortBy == by {
 				b.desc = !b.desc
 			} else {
@@ -390,7 +530,18 @@ func (u *UI) tableHeader(gtx C, b *Browser) D {
 			cols = append(cols, flexed(w[i], func(gtx C) D {
 				return b.sortClick[i].Layout(gtx, func(gtx C) D {
 					pointer.CursorPointer.Add(gtx.Ops)
-					return cell(gtx, th, func(gtx C) D { return th.Text(gtx, 13, l, th.P.TextSec, false) })
+					return cell(gtx, th, func(gtx C) D {
+						if b.sortBy != sortCols[i] {
+							return th.Text(gtx, 13, l, th.P.TextSec, false)
+						}
+						return th.Row(gtx, layout.Middle,
+							rigid(func(gtx C) D {
+								gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gtx.Dp(16))
+								return th.Text(gtx, 13, l, th.P.Text, false)
+							}),
+							rigid(func(gtx C) D { return drawIcon(gtx, sortArrow(b.desc), 16, th.P.TextSec) }),
+						)
+					})
 				})
 			}))
 		}
@@ -446,12 +597,15 @@ func (u *UI) tableRow(gtx C, b *Browser, e sftpx.Entry) D {
 			} else {
 				hoverOverlay(gtx, th, &r.click, dims.Size, 0)
 			}
-			call.Add(gtx.Ops)
+			b.drawEntry(gtx, e, call)
 			fill(gtx, image.Rect(0, dims.Size.Y-1, dims.Size.X, dims.Size.Y), th.P.Divider)
 			return dims
 		})
 	})
 }
+
+// finishedFor is how long the transfer strip stays after the last one succeeded.
+const finishedFor = 8 * time.Second
 
 // queuePanel lists active and recent transfers ("Transfer Queue"). Its title
 // line folds and unfolds the list; folded (the default when tight) it shows
@@ -471,7 +625,11 @@ func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int
 	n, rate := u.queue.Active()
 	finished, failed := 0, 0
 	var done, total int64
+	var last time.Time
 	for _, j := range jobs {
+		if j.Finished.After(last) {
+			last = j.Finished
+		}
 		switch j.State {
 		case sftpx.Done:
 			finished++
@@ -479,6 +637,15 @@ func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int
 			failed++
 		case sftpx.Queued, sftpx.Running:
 			done, total = done+j.Done, total+j.Total
+		}
+	}
+	if n == 0 && failed == 0 {
+		// All went well: the strip has said so, and gives its place back.
+		if left := finishedFor - gtx.Now.Sub(last); left <= 0 {
+			u.queue.ClearFinished()
+			gtx.Execute(op.InvalidateCmd{})
+		} else {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
 		}
 	}
 	title, col, ic := i18n.F("queue.title", n, i18n.Rate(rate)), th.P.Text, Icon(icSwap)
@@ -582,6 +749,12 @@ func (u *UI) jobRow(gtx C, f *filesScreen, j sftpx.JobView, compactRow bool) D {
 	if j.Upload {
 		verb, ic = i18n.T("queue.uploading"), icUpload
 	}
+	switch j.Op {
+	case sftpx.OpCopy:
+		verb, ic = i18n.T("queue.copying"), icCopy
+	case sftpx.OpMove:
+		verb, ic = i18n.T("queue.moving"), icCut
+	}
 	col := th.P.Primary
 	status := ""
 	switch j.State {
@@ -589,10 +762,15 @@ func (u *UI) jobRow(gtx C, f *filesScreen, j sftpx.JobView, compactRow bool) D {
 		verb = i18n.T("queue.queued")
 		status = i18n.T("queue.waiting")
 	case sftpx.Running:
+		if j.Total == 0 { // a folder copied by the server itself: it doesn't say how far it is
+			break
+		}
 		status = i18n.Dots(itoa(int(j.Fraction()*100))+"%", i18n.Size(j.Done)+" / "+i18n.Size(j.Total), i18n.Rate(j.Rate))
 	case sftpx.Done:
 		verb, col = i18n.T("queue.done"), th.P.Success
-		status = i18n.Size(j.Total)
+		if j.Total > 0 {
+			status = i18n.Size(j.Total)
+		}
 	case sftpx.Failed:
 		verb, col = i18n.T("queue.failed"), th.P.Danger
 		status = errText(j.Err)
@@ -605,7 +783,13 @@ func (u *UI) jobRow(gtx C, f *filesScreen, j sftpx.JobView, compactRow bool) D {
 		flexed(1, func(gtx C) D {
 			return th.Col(gtx,
 				rigid(func(gtx C) D {
-					return Fill(gtx, func(gtx C) D { return th.Text(gtx, 13, i18n.Dots(verb+": "+j.Name, status), th.P.Text, false) })
+					return Fill(gtx, func(gtx C) D {
+						line := verb + ": " + j.Name
+						if status != "" {
+							line = i18n.Dots(line, status)
+						}
+						return th.Text(gtx, 13, line, th.P.Text, false)
+					})
 				}),
 				spacerH(4),
 				rigid(func(gtx C) D {
@@ -648,5 +832,5 @@ func typeLabel(e sftpx.Entry) string {
 	if i := strings.LastIndexByte(name, '.'); i > 0 && i < len(name)-1 {
 		return strings.ToUpper(name[i+1:])
 	}
-	return "—"
+	return i18n.T("files.file")
 }

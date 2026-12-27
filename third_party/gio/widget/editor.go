@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -1147,6 +1148,29 @@ func (e *Editor) SetCaret(start, end int) {
 	e.text.SetCaret(start, end)
 	e.scrollCaret = true
 	e.scroller.Stop()
+}
+
+// Version changes whenever the text does. (kobrish)
+func (e *Editor) Version() uint64 { return e.text.version }
+
+// VisibleRows calls f for every row on screen, from the top, with the offset in
+// runes of its first character and the height of its baseline, relative to the
+// editor. A line that is wrapped has several rows. (kobrish)
+func (e *Editor) VisibleRows(f func(start, baseline int)) {
+	e.initBuffer()
+	e.text.makeValid()
+	ps := e.text.index.positions
+	top, bottom := e.text.scrollOff.Y, e.text.scrollOff.Y+e.text.viewSize.Y
+	i := sort.Search(len(ps), func(i int) bool { return ps[i].y+ps[i].descent.Ceil() > top })
+	// The rows start at a change of line.
+	for i > 0 && i < len(ps) && ps[i-1].lineCol.line == ps[i].lineCol.line {
+		i--
+	}
+	for i < len(ps) && ps[i].y-ps[i].ascent.Ceil() < bottom {
+		f(ps[i].runes, ps[i].y-e.text.scrollOff.Y)
+		line := ps[i].lineCol.line
+		i += sort.Search(len(ps)-i, func(j int) bool { return ps[i+j].lineCol.line > line })
+	}
 }
 
 // SelectedText returns the currently selected text (if any) from the editor.

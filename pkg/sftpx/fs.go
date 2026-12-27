@@ -100,6 +100,11 @@ func (r Remote) Base(p string) string                { return path.Base(p) }
 func (r Remote) Home() (string, error)               { return r.c.Load().Getwd() }
 func (r Remote) Remote() bool                        { return true }
 
+// ReadLink, Symlink and RealPath are for copies within the server (paste.go).
+func (r Remote) ReadLink(p string) (string, error) { return r.c.Load().ReadLink(p) }
+func (r Remote) Symlink(target, p string) error    { return r.c.Load().Symlink(target, p) }
+func (r Remote) RealPath(p string) (string, error) { return r.c.Load().RealPath(p) }
+
 // Local is the device file system.
 type Local struct{}
 
@@ -139,6 +144,10 @@ func (Local) Dir(p string) string                 { return filepath.Dir(p) }
 func (Local) Base(p string) string                { return filepath.Base(p) }
 func (Local) Home() (string, error)               { return os.UserHomeDir() }
 func (Local) Remote() bool                        { return false }
+
+func (Local) ReadLink(p string) (string, error) { return os.Readlink(p) }
+func (Local) Symlink(target, p string) error    { return os.Symlink(target, p) }
+func (Local) real(p string) (string, error)     { return filepath.EvalSymlinks(p) }
 
 // Category groups kinds of files.
 type Category int

@@ -102,7 +102,7 @@ The home page lists your **Servers**, the **Active Sessions** and the **Recent S
 
 ![The home page with a connected server](guide/en-05-home.png)
 
-Each server card has a menu with:
+Each server card has a menu (⋮, or a right-click on a computer) with:
 
 - **Browse files** and **Open terminal**
 - **Edit**, **Duplicate** (a copy to change, handy for similar servers) and **Delete**
@@ -144,9 +144,26 @@ A category's menu has:
 ### The state of a server
 
 Once connected, the server's files page shows its state: disk, memory, CPU, how long it has been running, and
-the latency (the time a message takes to get there and back). Its terminal page shows CPU and memory in a strip.
+the latency (the time a message takes to get there and back). At first this is one line with disk, memory and CPU: click
+or tap it to open the whole card, and again to close it. KobriSH remembers your choice. The disk's bar turns red from 90%. In a
+low window, or with the phone on its side, there is only the line. The terminal page shows CPU and memory in a strip.
 
-If a server can't be reached, its card shows **Retry** and **Edit**, so you can fix the address or password.
+If a server can't be reached, its card shows **Retry** and **Edit**, so you can fix the address or password. If you
+change the address, user or login of a connected server, KobriSH asks whether to connect again with it.
+
+### Switching between servers
+
+With two servers open or more, each has a tab at the top of the window (on phones, a row above the files). Click a tab to
+go to that server: its folder and terminals are as you left them. An important server's tab is red.
+
+- **×** disconnects. KobriSH asks first if files are being copied or something is running in a terminal there.
+- A right-click on a tab (or a click on the one shown) opens its menu, with **Services** and **Pin its tab**.
+- When there are more servers than fit, the ones you used last keep their tabs. **All servers** lists the rest: type
+  part of a name, address or category, and press Enter. Servers that lost their connection come first, with **Reconnect all**.
+- Ctrl+Tab goes back to the server you used before. Ctrl+Shift+K opens the list. On a phone's terminal page, tap the server's
+  name.
+
+![The tabs of the open servers, and the list with its search](guide/en-10b-servers.png)
 
 ### Services
 
@@ -170,7 +187,9 @@ KobriSH warns you before stopping a service your own connection may depend on, s
 ### Server and local files
 
 - **Computer:** the server's files and your computer's files can be side by side. The local pane starts
-  minimized to a strip; click it to open it. Each pane has buttons to **Maximize** or **Minimize** it.
+  minimized to a strip; click it to open it. Each pane has buttons to **Minimize** it to
+  a strip and to **Maximize** it over the whole page, as the terminal has. A double-click on its title or F11 also maximizes it and
+  puts it back.
 - **Phone:** a **Server / Local** switch at the top chooses which files are shown. On Android, the first time
   you open the local files, press **Allow access** and turn on access to all files.
 
@@ -186,7 +205,10 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
 
 ### Moving through folders
 
-- Open a folder with a click (a tap on phones). The arrow goes **up one folder**.
+- Open a folder with a double-click (a tap on phones). If you prefer one click, turn on **Open folders with one click** in
+  [Settings](#9-settings).
+- **Back** and **Forward** go through the folders you visited, and the arrow up goes **up one folder**. The side buttons of a
+  mouse work too, and on Android the phone's Back.
 - **Type a path:** click the empty part of the path bar, the pencil, or press Ctrl+L. Type the path and press
   Enter.
 - **Search in this folder**, **Sort by** name, size, type or date, and **Show hidden files** are in the
@@ -195,17 +217,20 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
 ### Working with files
 
 - **New file or folder**: the "+" button.
-- **Select** files with the check box beside each one, or by holding a file. On a computer a single click
-  also selects a file (a click on a folder opens it). While files are selected, each click adds or removes
-  one. The bar then shows how many are selected, with **Download** (or **Upload** for local files),
-  **Rename** and **Delete**.
-- A file's menu also has **Permissions** (change who can read, write and run it), **Copy path**,
+- **Select** files with the check box beside each one, or by holding a file. On a computer a click
+  selects one file, Ctrl+click adds one or takes it out, and Shift+click selects everything up to it. The bar then shows how many are selected, with **Download** (or **Upload** for local files),
+  **Rename** and **Delete**. On phones **Copy** and **Cut** are there too.
+- **Copy, cut and paste:** copy or cut files from their menu, from the bar on phones, or with Ctrl+C and Ctrl+X, open another folder and paste them there. That
+  folder can be on the same server, on another server or on this device. If a name is taken, KobriSH asks whether to keep both, replace
+  it or skip it. Files that were cut are deleted from their old place only once they are copied.
+- **Files made in the terminal** show up in the list when the command ends (with bash 5.1 or newer, or zsh, on the server). Otherwise press **Refresh** or F5.
+- **Drag** files from one pane into the other to copy them there (computers).
+- A file's menu also has **Properties** and **Permissions** (change who can read, write and run it), **Copy path**,
   **Add to favorites** and **Open terminal here**.
 - **Upload:** select files in the local pane and press **Upload**, or press **Upload from device** (the
   paperclip) in the server pane and pick one or more files.
-- **Download:** the file goes to the local pane's folder when it is shown. Otherwise it goes to your
-  downloads folder, `Downloads/KobriSH`, which you can change in [Settings](#9-settings). On Android you
-  choose where to save it.
+- **Download:** KobriSH asks where to save, and suggests the folder used last. To always save in the same folder, tick
+  **Always save here without asking**, or turn on **Always save in the download folder** in [Settings](#9-settings).
 
 ![Three files selected: the bar shows Download, Rename and Delete](guide/en-07-select.png)
 
@@ -214,8 +239,11 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
 ### Editing and opening files
 
 - **Edit** opens a text file in the built-in editor. Files over 2 MB and files that aren't text can't be
-  edited there. If you leave with unsaved changes, KobriSH asks first.
-- **Computer:** double-click a file, or choose **Open**, to open it in your usual app. When you save it there,
+  edited there. If you leave with unsaved changes, KobriSH asks first. On a keyboard, Tab indents the line or the
+  selected lines. The lines are numbered. Search with Ctrl+F or the magnifier: Enter goes to the next match, Shift+Enter
+  to the previous one.
+- **Computer:** a double-click opens text files, such as settings, in the built-in editor, and other files and large text
+  files (over 256 KB) in your usual app. For a text file, **Open in another app** is in its menu. When you save a file in another app,
   KobriSH asks **Save changes to the server?**. Press **Upload** to send it back, or **Not now**. If the file
   also changed on the server in the meantime, it warns you before replacing it. Programs and scripts are never
   run.
@@ -233,6 +261,7 @@ If somebody else saved the file while you had it open, KobriSH asks before repla
 
 Uploads and downloads go into a queue at the bottom. Several files are copied at the same time. A transfer
 that was cut off continues where it stopped, and each one can be cancelled. **Clear finished** empties the list.
+On a computer the queue goes away by itself a few seconds after everything has succeeded.
 The **Transfers** page keeps the history.
 
 ## 5. Terminal
@@ -243,8 +272,9 @@ Press **Open terminal** on a server, or the terminal button on its files page. I
 KobriSH takes you back to it. **Open terminal here** on a folder starts a new one in that folder.
 
 On a computer, every server opens with a terminal in a panel next to its files. The panel has buttons to
-**Move to the bottom** or **Move to the side**, to maximize it, and to **Hide the panel**. Drag its edge to
-change its size.
+**Move to the bottom** or **Move to the side**, to **Minimize** it to a strip and to **Maximize** it. Click the strip to get it back;
+what runs in it goes on meanwhile. At first it is
+as wide as the files. Drag its edge to change its size, and double-click the edge to go back.
 
 ![The terminal panel at the bottom, with two tabs](guide/en-10-terminal.png)
 
@@ -317,7 +347,8 @@ A tunnel forwards a port through one of your servers. Open **Tunnels** and press
 Fill in **Via server**, the **Listen port** (and **Listen address** if needed), and, for Local and Remote, the
 **Target host** and **Target port**.
 
-- The switch on each tunnel starts and stops it.
+- The switch on each tunnel starts and stops it. A tunnel that was running when the connection dropped starts again
+  when it is back.
 - **Start when connected** starts the tunnel every time you connect to its server.
 - A running tunnel shows how many connections are open and how much data has passed.
 
@@ -339,11 +370,11 @@ Fill in **Via server**, the **Listen port** (and **Listen address** if needed), 
 |---|---|
 | **Appearance** | **Language** (System, English, العربية), **Theme** (System, Light, Dark). |
 | **Terminal** | **Terminal font size**; **Terminal colors**: background, text, cursor, selection and the 16 colors of the palette. Tap any color to pick a new one, or type a code such as `#1E1E2E`. **Reset colors** brings back the defaults. The colors apply to all servers. |
-| **Files** | **Show hidden files**, **Confirm before deleting**, **Parallel transfers** (how many files are copied at once), **Folder item counts** (Always, Wi-Fi only or Off), **Download folder** (computers). |
+| **Files** | **Show hidden files**, **Confirm before deleting**, **Parallel transfers** (how many files are copied at once), **Folder item counts** (Always, Wi-Fi only or Off), **Open folders with one click**, **Download folder** and **Always save in the download folder** (computers). |
 | **Connection** | **Keep-alive interval** (how often KobriSH checks the connection and measures latency); **Close in background** (phones: closes connections after a while in the background and reconnects when you return, with terminals back in their folders); **Known hosts** (the servers you trusted; tap one to **Forget** its key). |
 | **Sync** | **Sync between devices**: see [Sync between devices](#10-sync-between-devices). |
 | **Security** | **Auto-lock** (lock after a time without use, or Never), **Change master password**, **Unlock with fingerprint** (phones), **Lock** (lock now; Ctrl+Shift+L on a computer). |
-| **About** | Version, **Check for updates** (computers, once a day), **Check now**, **Privacy policy**, and **Reset KobriSH?**. |
+| **About** | Version, **Check for updates** (computers, once a day), **Check now**, **Privacy policy**, and **Reset app**. |
 
 When a new version is out, a computer shows a message and a row in **About** with a link to the download page.
 Install the new version over the old one; your servers and settings stay.
@@ -378,7 +409,7 @@ After that, KobriSH syncs by itself a few seconds after each change, every 10 mi
 you come back to it. **Sync now** syncs at once; **Show sync code** shows the code again; **Turn off sync** stops
 syncing on this device and leaves your data and the file as they are. If two devices changed the same server,
 changes to different fields are both kept; for the same field, the device that syncs last wins. Nothing is
-doubled.
+doubled. When a device joins and already has one of the servers, the login and name of the devices that sync stay.
 
 ### Over Wi-Fi, without a server
 
@@ -447,17 +478,37 @@ make room: it asks which one to disconnect.
 
 | Keys | Action |
 |---|---|
-| ↑ / ↓, Enter | Move, open |
-| Backspace | Up one folder |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
+| ↑ / ↓, PgUp / PgDn, Home / End | Move (with Shift: select) |
+| Enter | Open |
+| The first letters of a name | Go to it |
+| Alt+← / Alt+→ | Back / forward |
+| Backspace, Alt+↑ | Up one folder |
 | F2 / Delete | Rename / delete |
+| Ctrl+Shift+N | New folder |
+| Alt+Enter | Properties |
+| F11 | Maximize, and back |
 | Ctrl+A / Esc | Select all / none |
 | F5 | Refresh |
 | Ctrl+L | Type a path |
+
+On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
+
+### Built-in editor
+
+| Keys | Action |
+|---|---|
+| Ctrl+S | Save |
+| Ctrl+F | Find |
+| Enter, F3 / Shift+Enter, Shift+F3 | Next / previous match |
+| Tab | Indent |
 
 ### Everywhere
 
 | Keys | Action |
 |---|---|
+| Ctrl+Tab | The server used before |
+| Ctrl+Shift+K | List of the open servers |
 | Ctrl+Shift+L | Lock KobriSH |
 | Esc | Close a dialog or menu, clear the selection |
 
@@ -472,7 +523,7 @@ make room: it asks which one to disconnect.
   - **Windows:** `%AppData%\kobrish`
   - **macOS:** `~/Library/Application Support/kobrish`
   - **Android:** inside the app; uninstalling removes it.
-- **Reset KobriSH?** (in Settings > About, or **Forgot password?**) deletes everything the app keeps. Downloaded
+- **Reset app** (in Settings > About, or **Forgot password?**) deletes everything the app keeps. Downloaded
   files stay.
 - Uninstalling on Windows asks whether to delete your saved data too; the answer is No unless you choose Yes.
 

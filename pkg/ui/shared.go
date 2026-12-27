@@ -103,6 +103,9 @@ func (u *UI) storeGone(err error) bool {
 // dataChanged adapts what runs to settings and items merged into u.data.
 func (u *UI) dataChanged() {
 	u.queue.SetParallel(u.data.Settings.Parallel)
+	for _, s := range u.sessions {
+		s.followHost()
+	}
 	have := map[string]bool{}
 	for _, t := range u.data.Tunnels {
 		have[t.ID] = true

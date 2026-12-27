@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/sftpx"
+	"github.com/kobri-sh/kobrish/pkg/sshx"
 	"github.com/kobri-sh/kobrish/pkg/store"
 	"github.com/kobri-sh/kobrish/pkg/systemd"
 )
@@ -126,6 +128,37 @@ func TestRealServer(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(down, "renamed", "deep", "er", "run.sh")); err != nil || fi.Mode().Perm()&0o100 == 0 {
 		t.Errorf("script's mode: %v %v", fi, err)
 	}
+
+	// --- copy and paste on the server ---
+	top := b.Path
+	odd := "it's $(touch pwned) `x` ; \"q\" *"
+	b.mkdir(odd)
+	wait("odd folder", has(odd))
+	b.toClip([]sftpx.Entry{entry("renamed")}, false)
+	b.open(entry(odd).Path)
+	wait("odd folder open", func() bool { return strings.HasSuffix(b.Path, odd) && !b.loading })
+	begin = time.Now()
+	b.paste()
+	wait("pasted", func() bool { return idle() && has("renamed")() })
+	t.Logf("copied on the server in %v", time.Since(begin).Round(time.Millisecond))
+	sum, err := s.Conn.Run(context.Background(), "cd "+sshx.ShellQuote(top)+" && diff -r renamed "+sshx.ShellQuote(odd+"/renamed")+" && stat -c %a "+sshx.ShellQuote(odd+"/renamed")+"; find . -name 'pwned' -o -name '.kobrish-*'")
+	if err != nil || strings.TrimSpace(string(sum)) != "700" {
+		t.Errorf("the copy differs: %q %v", sum, err)
+	}
+	b.toClip([]sftpx.Entry{entry("renamed")}, true)
+	b.mkdir("moved")
+	wait("moved folder", has("moved"))
+	b.open(entry("moved").Path)
+	wait("moved folder open", func() bool { return strings.HasSuffix(b.Path, "/moved") && !b.loading })
+	b.paste()
+	wait("moved", func() bool { return idle() && has("renamed")() })
+	b.open(b.fs.Dir(b.Path))
+	wait("back", func() bool { return strings.HasSuffix(b.Path, odd) && !b.loading })
+	if has("renamed")() {
+		t.Error("cut and paste left the original")
+	}
+	b.open(top)
+	wait("top", func() bool { return b.Path == top && !b.loading })
 
 	// --- editor ---
 	es := &u.editorScr

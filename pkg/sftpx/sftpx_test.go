@@ -24,6 +24,15 @@ func (anyKnown) Pin(string, string, string, string)   {}
 
 func connect(t *testing.T, root string) sftpx.Remote {
 	t.Helper()
+	cl, err := connectConn(t, root).SFTP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sftpx.NewRemote(cl)
+}
+
+func connectConn(t *testing.T, root string) *sshx.Conn {
+	t.Helper()
 	s := sshtest.Start(t, root)
 	c, err := sshx.Dial(context.Background(), sshx.Config{
 		Addr: s.Addr, Port: s.Port, User: s.User, Password: s.Password,
@@ -33,11 +42,7 @@ func connect(t *testing.T, root string) sftpx.Remote {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	cl, err := c.SFTP()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sftpx.NewRemote(cl)
+	return c
 }
 
 func write(t *testing.T, p string, data string) {

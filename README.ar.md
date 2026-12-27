@@ -25,9 +25,10 @@
 
 ## ماذا يمكنك أن تفعل
 
-- 📁 **الملفات**: تصفّح الخادم كأنه مجلد، وبجانبه ملفات حاسوبك. ارفع ونزّل (والنقل الذي انقطع يُكمل من حيث توقف)،
-  وأعد التسمية واحذف وعدّل.
+- 📁 **الملفات**: تصفّح الخادم كأنه مجلد، وبجانبه ملفات حاسوبك. انسخ وقص والصق، حتى بين خادمين، واسحب الملفات لرفعها أو تنزيلها
+  (والنقل الذي انقطع يُكمل من حيث توقف)، وأعد التسمية واحذف وعدّل.
 - 💻 **الطرفية**: طرفيات في تبويبات، بجانب الملفات أو بملء المساحة.
+- 🗂️ **عدة خوادم معًا**: لكل خادم مفتوح تبويب، والبحث يصل بك إلى أي منها.
 - 📊 **حالة الخادم**: القرص والذاكرة والمعالج وزمن الاستجابة في لمحة. والاتصال الذي ينقطع يعود وحده،
   وتبقى ملفاتك وطرفياتك في مكانها.
 - ⚙️ **الخدمات**: ما يعمل وما تعطّل على خادم لينكس، مع التشغيل والإيقاف وإعادة التشغيل والسجل.
@@ -46,14 +47,14 @@
 
 ## التنزيل
 
-**الإصدار <bdi>1.0.0 Beta-5</bdi>** (64 بت). وبقية الإصدارات في [صفحة الإصدارات](https://github.com/kobri-sh/kobrish/releases).
+**الإصدار <bdi>1.0.0 Beta-6</bdi>** (64 بت). وبقية الإصدارات في [صفحة الإصدارات](https://github.com/kobri-sh/kobrish/releases).
 
 | النظام | التنزيل | التثبيت |
 |---|---|---|
-| ويندوز 10 أو أحدث | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-v1.0.0-beta-5-windows-setup.exe">kobrish-v1.0.0-beta-5-windows-setup.exe</a> | شغّله (لا يحتاج إلى صلاحيات المسؤول) |
-| أوبونتو / ديبيان | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish_1.0.0-beta-5_amd64.deb">kobrish_1.0.0-beta-5_amd64.deb</a> | <code dir="ltr">sudo apt install ./&lt;file&gt;.deb</code> |
-| فيدورا / أوبن سوزي | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-1.0.0-beta-5.x86_64.rpm">kobrish-1.0.0-beta-5.x86_64.rpm</a> | <code dir="ltr">sudo dnf install ./&lt;file&gt;.rpm</code> |
-| توزيعات لينكس الأخرى | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-v1.0.0-beta-5-linux-amd64.tar.gz">kobrish-v1.0.0-beta-5-linux-amd64.tar.gz</a> | فك الضغط ثم شغّل <code dir="ltr">./install.sh</code> (أو <code dir="ltr">./kobrish</code> مباشرة) |
+| ويندوز 10 أو أحدث | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-6/kobrish-v1.0.0-beta-6-windows-setup.exe">kobrish-v1.0.0-beta-6-windows-setup.exe</a> | شغّله (لا يحتاج إلى صلاحيات المسؤول) |
+| أوبونتو / ديبيان | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-6/kobrish_1.0.0-beta-6_amd64.deb">kobrish_1.0.0-beta-6_amd64.deb</a> | <code dir="ltr">sudo apt install ./&lt;file&gt;.deb</code> |
+| فيدورا / أوبن سوزي | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-6/kobrish-1.0.0-beta-6.x86_64.rpm">kobrish-1.0.0-beta-6.x86_64.rpm</a> | <code dir="ltr">sudo dnf install ./&lt;file&gt;.rpm</code> |
+| توزيعات لينكس الأخرى | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-6/kobrish-v1.0.0-beta-6-linux-amd64.tar.gz">kobrish-v1.0.0-beta-6-linux-amd64.tar.gz</a> | فك الضغط ثم شغّل <code dir="ltr">./install.sh</code> (أو <code dir="ltr">./kobrish</code> مباشرة) |
 | ماك | <a dir="ltr" href="https://github.com/kobri-sh/kobrish/releases/download/v1.0.0-beta-5/kobrish-v1.0.0-beta-5-macos.dmg">kobrish-v1.0.0-beta-5-macos.dmg</a> | افتحه واسحب التطبيق إلى مجلد التطبيقات |
 
 قد يحذّرك ويندوز أو ماك عند أول تشغيل، لأن النسخة التجريبية غير موقّعة بعد. في ويندوز اختر **More info** ثم

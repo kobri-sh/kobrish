@@ -50,6 +50,11 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 		return err
 	}
 	u := ui.New(plat, collection)
+	var place *placement
+	if !plat.Mobile {
+		place = newPlacement(plat.DataDir)
+		w.Option(app.Size(place.size()))
+	}
 
 	mem := newReleaser(idleRelease, debug.FreeOSMemory)
 	defer mem.stop()
@@ -63,6 +68,9 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 		switch e := e.(type) {
 		case app.DestroyEvent:
 			u.Shutdown()
+			if place != nil {
+				place.save()
+			}
 			return e.Err
 		case app.ConfigEvent:
 			// Focus, or on Android a system setting. Not while resizing.
@@ -70,6 +78,9 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 				u.CheckSystem()
 			}
 			size = e.Config.Size
+			if place != nil {
+				place.config(e.Config.Mode)
+			}
 		case app.ViewEvent:
 			barTop, barBottom = color.NRGBA{}, color.NRGBA{} // a new Android view has the default bars
 		case app.FrameEvent:
@@ -77,6 +88,9 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 			// (system bars and the soft keyboard) and offsets the origin to
 			// it, so the UI must not apply e.Insets again. Paint the
 			// background across the whole window first, bars included.
+			if place != nil {
+				place.frame(e.Size, e.Metric)
+			}
 			gtx := app.NewContext(&ops, e)
 			origin := image.Pt(gtx.Dp(e.Insets.Left), gtx.Dp(e.Insets.Top))
 			paint.FillShape(gtx.Ops, u.Background(), clip.Rect(image.Rectangle{Max: e.Size}.Sub(origin)).Op())
@@ -96,6 +110,9 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 				u.Activity()
 			}
 			e.Frame(gtx.Ops)
+			if place != nil && place.maximizeNow() {
+				w.Option(app.Maximized.Option())
+			}
 			mem.frame(time.Now())
 			if plat.Mobile {
 				if top, bottom := u.SystemBars(); top != barTop || bottom != barBottom {

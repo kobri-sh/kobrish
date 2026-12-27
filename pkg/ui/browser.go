@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/gesture"
 	"gioui.org/layout"
 	"gioui.org/widget"
 
@@ -37,6 +38,17 @@ type Browser struct {
 	query    string
 	selected map[string]bool
 	cursor   string // the entry last selected; arrow keys go on from it
+	anchor   string // where a selection with Shift begins
+	// Folders to go back and forward to (filenav.go).
+	back, fwd       []place
+	restore         *layout.Position // scroll to it once the folder is listed
+	backBtn, fwdBtn widget.Clickable
+	typed           string // first letters of a name, typed to find it
+	typedAt         time.Time
+	menuBtn         widget.Clickable
+	titleClick      gesture.Click
+	blankLeft       bool
+	blank           bool // tag for the space below the files
 	// keys has the keyboard focus after a click in the pane (filekeys.go).
 	keys, takeFocus bool
 	minBtn, maxBtn  widget.Clickable // desktop pane (panes.go)
@@ -53,6 +65,7 @@ type Browser struct {
 	live atomic.Int64
 
 	refreshAt time.Time
+	follow    shellFollow
 
 	list      widget.List
 	crumbList widget.List
@@ -65,24 +78,23 @@ type Browser struct {
 	// selectNext is a file to select and show once the folder is listed.
 	selectNext string
 	// revealNext is a file just created or renamed, to bring into view.
-	revealNext string
-	headRows   int // rows of the list before the first file (phones)
-	listH      int // height of the list when nothing is selected (phones)
-	homeBtn    widget.Clickable
-	upBtn      widget.Clickable
-	selAllBtn  widget.Clickable
-	dlBtn      widget.Clickable // Download, or Upload for local files
-	ulBtn      widget.Clickable
-	renBtn     widget.Clickable
-	delBtn     widget.Clickable
-	moreBtn    widget.Clickable
-	newBtn     widget.Clickable
-	sortBtn    widget.Clickable
-	refresh    widget.Clickable
-	termBtn    widget.Clickable
-	closeSel   widget.Clickable
-	retryBtn   widget.Clickable
-	sortClick  [4]widget.Clickable
+	revealNext      string
+	headRows        int // rows of the list before the first file (phones)
+	listH           int // height of the list when nothing is selected (phones)
+	homeBtn         widget.Clickable
+	upBtn           widget.Clickable
+	selAllBtn       widget.Clickable
+	dlBtn           widget.Clickable // Download, or Upload for local files
+	ulBtn           widget.Clickable
+	copyBtn, cutBtn widget.Clickable
+	renBtn          widget.Clickable
+	delBtn          widget.Clickable
+	moreBtn         widget.Clickable
+	newBtn          widget.Clickable
+	termBtn         widget.Clickable
+	closeSel        widget.Clickable
+	retryBtn        widget.Clickable
+	sortClick       [4]widget.Clickable
 }
 
 type rowW struct {
@@ -127,6 +139,14 @@ func (b *Browser) phoneHome() string {
 
 // open navigates to dir and loads it in the background.
 func (b *Browser) open(dir string) {
+	if dir != b.Path && b.Path != "" {
+		b.back, b.fwd = pushPlace(b.back, b.here()), nil
+	}
+	b.goDir(dir)
+}
+
+func (b *Browser) goDir(dir string) {
+	b.restore = nil
 	b.selectNext, b.revealNext = "", ""
 	b.pathEd.on = false
 	if dir == "" {
@@ -169,11 +189,15 @@ func (b *Browser) load() {
 				b.countChildren(gen, es)
 			}
 			b.applyView()
+			if p := b.restore; p != nil {
+				b.list.Position, b.restore = *p, nil
+			}
 			if f := b.selectNext; f != "" && err == nil {
 				b.selectNext = ""
 				for i, e := range b.view {
 					if e.Path == f {
 						b.selected = map[string]bool{f: true}
+						b.cursor, b.anchor = f, f
 						b.scrollTo(i)
 					}
 				}
@@ -281,13 +305,6 @@ func (b *Browser) refreshSoon() {
 	})
 }
 
-func (b *Browser) up() {
-	parent := b.fs.Dir(b.Path)
-	if parent != b.Path {
-		b.open(parent)
-	}
-}
-
 func (b *Browser) showHidden() bool { return b.u.data != nil && b.u.data.Settings.ShowHidden }
 
 // applyView filters and sorts entries for display.
@@ -349,6 +366,35 @@ func (b *Browser) toggle(path string) {
 		b.selected[path] = true
 		b.cursor = path
 	}
+	b.anchor = path
+}
+
+// selectOnly selects path and nothing else.
+func (b *Browser) selectOnly(path string) {
+	b.selected = map[string]bool{path: true}
+	b.cursor, b.anchor = path, path
+}
+
+// selectTo selects everything between the anchor and path.
+func (b *Browser) selectTo(path string) {
+	from, to := -1, -1
+	for i, e := range b.view {
+		if e.Path == b.anchor {
+			from = i
+		}
+		if e.Path == path {
+			to = i
+		}
+	}
+	if from < 0 || to < 0 {
+		b.selectOnly(path)
+		return
+	}
+	b.selected = map[string]bool{}
+	for i := min(from, to); i <= max(from, to); i++ {
+		b.selected[b.view[i].Path] = true
+	}
+	b.cursor = path
 }
 
 func (b *Browser) allSelected() bool { return len(b.view) > 0 && len(b.selected) == len(b.view) }
@@ -411,28 +457,38 @@ func (b *Browser) download(es []sftpx.Entry) {
 	}
 	src := b.fs
 	host := b.hostName()
-	// Desktop: into the folder shown in the local pane, or the download folder
-	// while that pane is minimized (as every server starts): a file must not land
-	// in a folder the user can't see.
 	if !u.mobile() {
-		dir := u.downloadDir()
-		if u.class == expanded && u.local != nil && u.local.Path != "" && !b.sess.panes.hides(true) {
-			dir = u.local.Path
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			u.toastErr(errText(err))
-			return
-		}
 		for _, e := range es {
-			e := e
-			name := sftpx.UniqueName(sftpx.Local{}, dir, e.Name)
-			dst := filepath.Join(dir, name)
-			u.queue.Add(e.Name, host, e.Path, false, func(ctx context.Context, j *sftpx.Job) error {
-				return sftpx.CopyTree(ctx, j, src, e.Path, sftpx.Local{}, dst)
-			})
+			if err := sftpx.CheckName(sftpx.Local{}, e.Name); err != nil {
+				u.toastErr(errText(err))
+				return
+			}
 		}
-		u.toastMsg(i18n.F("xfer.queued.down", i18n.Plural("xfer.items", len(es)), dir))
-		b.selected = map[string]bool{}
+		u.askDownloadDir(es, func(dir string) {
+			go func() { // a slow disk mustn't stop the window
+				err := os.MkdirAll(dir, 0o755)
+				taken := map[string]bool{}
+				names := make([]string, len(es))
+				for i, e := range es {
+					names[i] = sftpx.UniqueNameAmong(sftpx.Local{}, dir, e.Name, taken)
+				}
+				u.post(func() {
+					if err != nil {
+						u.toastErr(errText(err))
+						return
+					}
+					ids := make([]int, len(es))
+					for i, e := range es {
+						dst := filepath.Join(dir, names[i])
+						ids[i] = u.queue.Add(e.Name, host, e.Path, false, func(ctx context.Context, j *sftpx.Job) error {
+							return sftpx.CopyTree(ctx, j, src, e.Path, sftpx.Local{}, dst)
+						})
+					}
+					u.announce(false, dir, ids)
+					b.selected = map[string]bool{}
+				})
+			}()
+		})
 		return
 	}
 	// Mobile: system "save as" for one file, otherwise a zip.
@@ -463,18 +519,18 @@ func (b *Browser) download(es []sftpx.Entry) {
 		u.post(func() {
 			if single {
 				e := es[0]
-				u.queue.Add(e.Name, host, e.Path, false, func(ctx context.Context, j *sftpx.Job) error {
+				u.track(false, "", u.queue.Add(e.Name, host, e.Path, false, func(ctx context.Context, j *sftpx.Job) error {
 					return sftpx.CopyToWriter(ctx, j, src, e.Path, w)
-				})
+				}))
 				return
 			}
 			paths := make([]string, len(es))
 			for i, e := range es {
 				paths[i] = e.Path
 			}
-			u.queue.Add(name, host, b.Path, false, func(ctx context.Context, j *sftpx.Job) error {
+			u.track(false, "", u.queue.Add(name, host, b.Path, false, func(ctx context.Context, j *sftpx.Job) error {
 				return sftpx.ZipTo(ctx, j, src, paths, w)
-			})
+			}))
 		})
 	}()
 }
@@ -512,13 +568,13 @@ func (b *Browser) uploadPicked() {
 			ups[i] = up{f, name, size, dst.Join(dir, name)}
 		}
 		u.post(func() {
-			for _, p := range ups {
-				p := p
-				u.queue.Add(p.name, host, p.target, true, func(ctx context.Context, j *sftpx.Job) error {
+			ids := make([]int, len(ups))
+			for i, p := range ups {
+				ids[i] = u.queue.Add(p.name, host, p.target, true, func(ctx context.Context, j *sftpx.Job) error {
 					return sftpx.CopyFromReader(ctx, j, p.f, p.size, dst, p.target)
 				})
 			}
-			u.toastMsg(i18n.F("xfer.queued.up", i18n.Plural("xfer.items", len(ups))))
+			u.announce(true, dir, ids)
 		})
 	}()
 }
@@ -564,23 +620,24 @@ func (u *UI) copyBetween(src *Browser, es []sftpx.Entry, dst *Browser) {
 	go func() {
 		targets := make([]string, len(es))
 		for i, e := range es {
+			if err := sftpx.CheckName(dfs, e.Name); err != nil {
+				u.post(func() { u.toastErr(errText(err)) })
+				return
+			}
 			targets[i] = dfs.Join(dir, sftpx.UniqueName(dfs, dir, e.Name))
 		}
 		u.post(func() {
+			ids := make([]int, len(es))
 			for i, e := range es {
 				remote := e.Path
 				if upload {
 					remote = targets[i]
 				}
-				u.queue.Add(e.Name, host, remote, upload, func(ctx context.Context, j *sftpx.Job) error {
+				ids[i] = u.queue.Add(e.Name, host, remote, upload, func(ctx context.Context, j *sftpx.Job) error {
 					return sftpx.CopyTree(ctx, j, sfs, e.Path, dfs, targets[i])
 				})
 			}
-			if upload {
-				u.toastMsg(i18n.F("xfer.queued.up", i18n.Plural("xfer.items", len(es))))
-			} else {
-				u.toastMsg(i18n.F("xfer.queued.down", i18n.Plural("xfer.items", len(es)), dir))
-			}
+			u.announce(upload, dir, ids)
 		})
 	}()
 }

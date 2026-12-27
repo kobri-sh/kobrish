@@ -364,6 +364,42 @@ func (w *x11Window) close() {
 }
 
 // action is one of _NET_WM_STATE_REMOVE, _NET_WM_STATE_ADD.
+// updateMode notes whether the window manager has the window maximized: the user
+// does that with its buttons and shortcuts, not through Configure. (kobrish)
+func (w *x11Window) updateMode() {
+	if w.config.Mode != Windowed && w.config.Mode != Maximized {
+		return
+	}
+	var (
+		typ         C.Atom
+		format      C.int
+		n, after    C.ulong
+		data        *C.uchar
+		horz, vert  bool
+		anyProperty C.Atom // zero
+	)
+	if C.XGetWindowProperty(w.x, w.xw, w.atoms.wmState, 0, 64, C.False, anyProperty, &typ, &format, &n, &after, &data) != C.Success {
+		return
+	}
+	if data != nil { // else there is no state at all
+		defer C.XFree(unsafe.Pointer(data))
+		if typ == w.atoms.atom && format == 32 {
+			for _, a := range unsafe.Slice((*C.ulong)(unsafe.Pointer(data)), int(n)) {
+				horz = horz || a == w.atoms.wmStateMaximizedHorz
+				vert = vert || a == w.atoms.wmStateMaximizedVert
+			}
+		}
+	}
+	mode := Windowed
+	if horz && vert {
+		mode = Maximized
+	}
+	if mode != w.config.Mode {
+		w.config.Mode = mode
+		w.ProcessEvent(ConfigEvent{Config: w.config})
+	}
+}
+
 func (w *x11Window) sendWMStateEvent(action C.long, atom1, atom2 C.ulong) {
 	var xev C.XEvent
 	ev := (*C.XClientMessageEvent)(unsafe.Pointer(&xev))
@@ -741,6 +777,10 @@ func (h *x11EventHandler) handleEvents() bool {
 				w.ProcessEvent(ConfigEvent{Config: w.config})
 			}
 			// redraw will be done by a later expose event
+		case C.PropertyNotify: // kobrish
+			if pevt := (*C.XPropertyEvent)(unsafe.Pointer(xev)); pevt.atom == w.atoms.wmState {
+				w.updateMode()
+			}
 		case C.SelectionNotify:
 			cevt := (*C.XSelectionEvent)(unsafe.Pointer(xev))
 			prop := w.atoms.clipboardContent
@@ -884,7 +924,8 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 			C.KeyPressMask | C.KeyReleaseMask | // keyboard
 			C.ButtonPressMask | C.ButtonReleaseMask | // mouse clicks
 			C.PointerMotionMask | // mouse movement
-			C.StructureNotifyMask, // resize
+			C.StructureNotifyMask | // resize
+			C.PropertyChangeMask, // kobrish: maximized by the window manager
 		background_pixmap: C.None,
 		override_redirect: C.False,
 	}

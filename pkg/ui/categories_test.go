@@ -284,6 +284,7 @@ func TestConnectionLimit(t *testing.T) {
 	host := func(i int) store.Host {
 		h := base
 		h.ID, h.Name = fmt.Sprintf("s%d", i), fmt.Sprintf("s%d", i)
+		u.data.PutHost(h)
 		return h
 	}
 	wait := func(what string, ok func() bool) {

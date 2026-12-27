@@ -307,11 +307,14 @@ func (ts *terminalScreen) layoutFind(gtx C, u *UI, t *term.Terminal) {
 			t.ClearSelection()
 			ts.find(t, -1)
 		}
+		gtx.Execute(op.InvalidateCmd{}) // the terminal under the bar was drawn before
 	}
 	if f.prev.Clicked(gtx) {
+		gtx.Execute(op.InvalidateCmd{})
 		ts.find(t, -1)
 	}
 	if f.next.Clicked(gtx) {
+		gtx.Execute(op.InvalidateCmd{})
 		ts.find(t, 1)
 	}
 	if f.stop.Clicked(gtx) {

@@ -80,6 +80,9 @@ func (l *lockScreen) Layout(gtx C, u *UI) D {
 			if !ok {
 				break
 			}
+			if _, ok := ev.(widget.ChangeEvent); ok && !l.busy && f.Editor.Len() > 0 {
+				l.err = "" // it was about the text before; a wrong password is also emptied by the app
+			}
 			if _, ok := ev.(widget.SubmitEvent); ok {
 				if f == l.pw && l.create {
 					gtx.Execute(key.FocusCmd{Tag: &l.pw2.Editor})
@@ -130,7 +133,9 @@ func (l *lockScreen) Layout(gtx C, u *UI) D {
 					}
 					lang := rigid(func(gtx C) D { return button(gtx, th, &l.langBtn, btnOutline, nil, label) })
 					theme := rigid(func(gtx C) D {
-						return tipButton(gtx, th, &l.themeBtn, icDarkMode, 24, 44, th.P.TextSec, i18n.T("tip.theme"))
+						dims := iconButtonSized(gtx, th, &l.themeBtn, icDarkMode, 24, 44, th.P.TextSec)
+						tooltip(gtx, th, &l.themeBtn, dims.Size, i18n.T("tip.theme"), true)
+						return dims
 					})
 					gap := flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} })
 					if !langLeft {

@@ -25,6 +25,13 @@ import (
 )
 
 type filesScreen struct {
+	pageH int // of this frame
+
+	// Set while underStats draws the page (desktop): what is above it.
+	shared bool
+	statsH int     // px
+	topGap unit.Dp // between that and the panes
+
 	bar        appBarState
 	searchBtn  widget.Clickable
 	sortBtn    widget.Clickable
@@ -42,6 +49,7 @@ type filesScreen struct {
 	queueBtns  map[int]*queueRowW
 	clearQueue widget.Clickable
 	queueFold  widget.Clickable
+	stats      widget.Clickable
 	queueOpen  map[bool]bool // by tight layout; see queueIsOpen
 }
 
@@ -56,10 +64,14 @@ func (u *UI) copyText(gtx C, s string) {
 }
 
 func (f *filesScreen) Layout(gtx C, u *UI) D {
+	if f.shared {
+		return f.layoutPage(gtx, u)
+	}
 	return u.underCritical(gtx, u.active, func(gtx C) D { return f.layoutPage(gtx, u) })
 }
 
 func (f *filesScreen) layoutPage(gtx C, u *UI) D {
+	f.pageH = gtx.Constraints.Max.Y
 	s := u.active
 	if f.pickHost.Clicked(gtx) {
 		u.pickHost(i18n.T("files.connectto"), func(h storeHost) { u.connect(h, nil) })
@@ -78,6 +90,7 @@ func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 				}
 				return u.appBar(gtx, &f.bar, false, i18n.T("nav.files"), "")
 			}),
+			rigid(u.serverStrip),
 			flexed(1, func(gtx C) D { return u.filesPlaceholder(gtx, f, s) }),
 		)
 	}
@@ -206,6 +219,12 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 						barAction{&f.searchBtn, icSearch}, barAction{&f.sortBtn, icSort}, barAction{&f.sessBtn, icMore})
 				}),
 				rigid(func(gtx C) D {
+					if low {
+						return D{}
+					}
+					return u.serverStrip(gtx)
+				}),
+				rigid(func(gtx C) D {
 					if !f.searching || f.search == nil {
 						return D{}
 					}
@@ -226,6 +245,9 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 				rigid(func(gtx C) D {
 					if b.selecting() {
 						return u.selectionActions(gtx, b, low)
+					}
+					if u.clip != nil && !blocked {
+						return u.pasteBar(gtx, b)
 					}
 					if b == u.local {
 						return D{}
@@ -285,14 +307,13 @@ func (u *UI) filesPlaceholder(gtx C, f *filesScreen, s *Session) D {
 // browserList renders above, the ring card, breadcrumbs and rows in one scroll.
 func (u *UI) browserList(gtx C, b *Browser, above ...layout.Widget) D {
 	th := u.th
+	b.followShell(gtx)
 	header := above
 	if b.sess != nil {
 		header = append(header, func(gtx C) D {
 			return th.Inset(4, 16, 12, 16).Layout(gtx, func(gtx C) D {
-				if u.size.Y < gtx.Dp(480) && u.size.X > u.size.Y { // a phone on its side: leave room for the files
-					return u.statsLine(gtx, b.sess)
-				}
-				return u.ringCard(gtx, b.sess, false)
+				// A phone on its side: leave room for the files.
+				return u.statsCard(gtx, b.sess, false, u.size.Y < gtx.Dp(480) && u.size.X > u.size.Y)
 			})
 		})
 	}
@@ -518,7 +539,7 @@ func (u *UI) fileRow(gtx C, b *Browser, e sftpx.Entry) D {
 			} else {
 				hoverOverlay(gtx, th, &r.click, dims.Size, 0)
 			}
-			call.Add(gtx.Ops)
+			b.drawEntry(gtx, e, call)
 			// Separator.
 			fill(gtx, image.Rect(gtx.Dp(64), dims.Size.Y-1, dims.Size.X, dims.Size.Y), th.P.Divider)
 			return dims
@@ -540,11 +561,20 @@ func (u *UI) handleRow(gtx C, b *Browser, e sftpx.Entry, r *rowW) {
 		b.toggle(e.Path)
 		b.focusPane()
 	}
-	if r.more.Clicked(gtx) || rightClicked(gtx, &r.ctx) {
-		u.entryMenu(b, e)
+	// With a mouse one click selects and two open, unless the user wants one.
+	mouse := u.class == expanded && !u.mobile() && !u.data.Settings.OneClick
+	if right := rightClicked(gtx, &r.ctx); right || r.more.Clicked(gtx) {
+		if right && u.class == expanded && !b.selected[e.Path] {
+			b.selectOnly(e.Path)
+		}
+		if b.selected[e.Path] && len(b.selected) > 1 {
+			u.selectionMenu(b)
+		} else {
+			u.entryMenu(b, e)
+		}
 	}
 	// Long press enters selection mode.
-	if r.click.Pressed() && !r.longPressed {
+	if !mouse && r.click.Pressed() && !r.longPressed {
 		if h := r.click.History(); len(h) > 0 {
 			start := h[len(h)-1].Start
 			if gtx.Now.Sub(start) >= 450*time.Millisecond {
@@ -556,7 +586,8 @@ func (u *UI) handleRow(gtx C, b *Browser, e sftpx.Entry, r *rowW) {
 		}
 	}
 	for {
-		if _, ok := r.click.Update(gtx); !ok {
+		c, ok := r.click.Update(gtx)
+		if !ok {
 			break
 		}
 		b.focusPane()
@@ -571,6 +602,24 @@ func (u *UI) handleRow(gtx C, b *Browser, e sftpx.Entry, r *rowW) {
 		}
 		double := u.class == expanded && gtx.Now.Sub(r.clickedAt) < doubleClick
 		r.clickedAt = gtx.Now
+		if mouse {
+			switch {
+			case c.Modifiers.Contain(key.ModShift):
+				b.selectTo(e.Path)
+			case c.Modifiers.Contain(key.ModShortcut):
+				b.toggle(e.Path)
+			case double && e.IsDir:
+				b.enteredAt = gtx.Now
+				b.open(e.Path)
+			case double:
+				r.clickedAt = time.Time{}
+				u.openEntry(b, e)
+			default:
+				b.selectOnly(e.Path)
+				gtx.Execute(op.InvalidateCmd{})
+			}
+			continue
+		}
 		switch {
 		case double && !e.IsDir:
 			b.toggle(e.Path) // undo what the first click did
@@ -614,16 +663,29 @@ func (u *UI) entryMenu(b *Browser, e sftpx.Entry) {
 	add := func(ic Icon, label string, danger bool, f func()) {
 		m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Danger: danger, Action: f})
 	}
+	keys := func(k string) { m.Items[len(m.Items)-1].Keys = k }
 	if e.IsDir {
 		add(icFolderOpen, i18n.T("action.open"), false, func() { b.open(e.Path) })
+		keys("Enter")
 		if b.sess != nil {
 			add(icTerminal, i18n.T("files.termhere"), false, func() { b.sess.openTerminal(e.Path, true) })
 		}
-	} else if u.canOpen(e) {
-		add(icOpenNew, i18n.T("open.default"), false, func() { u.openExternal(b, e) })
 	}
-	if isEditable(e) {
-		add(icEdit, i18n.T("files.edit"), false, func() { u.editorScr.open(u, b, e) })
+	edit := func() {
+		if isEditable(e) {
+			add(icEdit, i18n.T("files.edit"), false, func() { u.editorScr.open(u, b, e) })
+		}
+	}
+	// What a double-click does comes first.
+	switch text := isText(e); {
+	case !u.canOpen(e):
+		edit()
+	case text:
+		edit()
+		add(icOpenNew, i18n.T("open.other"), false, func() { u.openExternal(b, e) })
+	default:
+		add(icOpenNew, i18n.T("open.default"), false, func() { u.openExternal(b, e) })
+		edit()
 	}
 	if b.sess != nil {
 		add(icDownload, i18n.T("action.download"), false, func() { b.download([]sftpx.Entry{e}) })
@@ -633,11 +695,16 @@ func (u *UI) entryMenu(b *Browser, e sftpx.Entry) {
 	} else if s := u.active; s != nil && s.Remote != nil {
 		add(icUpload, i18n.F("files.uploadto", s.Host.Title()), false, func() { u.copyBetween(b, []sftpx.Entry{e}, s.Remote) })
 	}
+	add(icCopy, i18n.T("action.copy"), false, func() { b.toClip([]sftpx.Entry{e}, false) })
+	keys(keyLabel("C"))
+	add(icCut, i18n.T("action.cut"), false, func() { b.toClip([]sftpx.Entry{e}, true) })
+	keys(keyLabel("X"))
 	add(icRename, i18n.T("action.rename"), false, func() { u.renameDialog(b, e) })
+	keys("F2")
 	if b.hasModes() {
 		add(icSecurity, i18n.T("files.permissions"), false, func() { u.chmodDialog(b, e) })
 	}
-	add(icCopy, i18n.T("files.copypath"), false, func() { u.pendingCopy = e.Path })
+	add(icLink, i18n.T("files.copypath"), false, func() { u.pendingCopy = e.Path })
 	if e.IsDir && b.sess != nil {
 		label := i18n.T("files.addfav")
 		if u.data.IsBookmarked(b.sess.Host.ID, e.Path) {
@@ -650,7 +717,12 @@ func (u *UI) entryMenu(b *Browser, e sftpx.Entry) {
 			u.save()
 		})
 	}
+	add(icInfo, i18n.T("files.props"), false, func() { u.showProperties(b, e) })
+	if keys("Alt+Enter"); onMac {
+		keys("⌘I")
+	}
 	add(icDelete, i18n.T("action.delete"), true, func() { u.confirmDelete(b, []sftpx.Entry{e}) })
+	keys(delLabel)
 	u.openModal(m)
 }
 
@@ -702,17 +774,46 @@ func (u *UI) confirmDelete(b *Browser, es []sftpx.Entry) {
 // createMenu is the "+" FAB sheet.
 func (u *UI) createMenu(b *Browser) {
 	m := &Menu{Title: i18n.T("files.create"), Items: []MenuItem{
-		{Icon: icNewFolder, Label: i18n.T("files.newfolder"), Action: func() {
-			u.prompt(i18n.T("files.newfolder"), i18n.T("files.name"), "", i18n.T("action.create"), true, b.mkdir)
-		}},
-		{Icon: icNoteAdd, Label: i18n.T("files.newfile"), Action: func() {
-			u.prompt(i18n.T("files.newfile"), i18n.T("files.name"), "", i18n.T("action.create"), true, b.newFile)
-		}},
+		{Icon: icNewFolder, Label: i18n.T("files.newfolder"), Action: func() { u.newFolderDialog(b) }},
+		{Icon: icNoteAdd, Label: i18n.T("files.newfile"), Action: func() { u.newFileDialog(b) }},
 	}}
 	if b.sess != nil {
 		m.Items = append(m.Items, MenuItem{Icon: icAttach, Label: i18n.T("files.uploadpick"), Action: b.uploadPicked})
 	}
 	m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("action.refresh"), Action: b.reload})
+	u.openModal(m)
+}
+
+func (u *UI) newFolderDialog(b *Browser) {
+	u.prompt(i18n.T("files.newfolder"), i18n.T("files.name"), "", i18n.T("action.create"), true, b.mkdir)
+}
+
+func (u *UI) newFileDialog(b *Browser) {
+	u.prompt(i18n.T("files.newfile"), i18n.T("files.name"), "", i18n.T("action.create"), true, b.newFile)
+}
+
+// folderMenu is the desktop menu for the open folder itself: a right click
+// below its files, or the pane's last button.
+func (u *UI) folderMenu(b *Browser) {
+	m := &Menu{}
+	add := func(ic Icon, label, keys string, f func()) {
+		m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Keys: keys, Action: f})
+	}
+	if u.clip != nil {
+		add(icPaste, i18n.T("term.paste"), keyLabel("V"), b.paste)
+	}
+	add(icNewFolder, i18n.T("files.newfolder"), keyLabel("Shift+N"), func() { u.newFolderDialog(b) })
+	add(icNoteAdd, i18n.T("files.newfile"), "", func() { u.newFileDialog(b) })
+	if b.sess != nil {
+		add(icAttach, i18n.T("files.uploadpick"), "", b.uploadPicked)
+	}
+	add(icSelectAll, i18n.T("files.selectall"), keyLabel("A"), func() {
+		if !b.allSelected() {
+			b.selectAll()
+		}
+	})
+	add(icSort, i18n.T("sort.title"), "", func() { u.sortMenu(b) })
+	add(icRefresh, i18n.T("action.refresh"), "F5", b.reload)
 	u.openModal(m)
 }
 
@@ -732,11 +833,13 @@ func (u *UI) selectionClicks(gtx C, b *Browser) {
 		}
 	}
 	if b.dlBtn.Clicked(gtx) {
-		if b.sess != nil {
-			b.download(b.selection())
-		} else if u.active != nil && u.active.Remote != nil {
-			u.copyBetween(b, b.selection(), u.active.Remote)
-		}
+		u.fetchSelected(b)
+	}
+	if b.copyBtn.Clicked(gtx) {
+		b.toClip(b.selection(), false)
+	}
+	if b.cutBtn.Clicked(gtx) {
+		b.toClip(b.selection(), true)
 	}
 	if b.renBtn.Clicked(gtx) {
 		if es := b.selection(); len(es) == 1 {
@@ -748,6 +851,15 @@ func (u *UI) selectionClicks(gtx C, b *Browser) {
 	}
 	if b.moreBtn.Clicked(gtx) {
 		u.selectionMenu(b)
+	}
+}
+
+// fetchSelected downloads what is selected, or uploads it from Local.
+func (u *UI) fetchSelected(b *Browser) {
+	if b.sess != nil {
+		b.download(b.selection())
+	} else if u.active != nil && u.active.Remote != nil {
+		u.copyBetween(b, b.selection(), u.active.Remote)
 	}
 }
 
@@ -763,6 +875,9 @@ func (b *Browser) selActions() []selAction {
 	out := []selAction{{&b.dlBtn, icDownload, i18n.T("action.download"), false}}
 	if b.sess == nil {
 		out[0].icon, out[0].label = icUpload, i18n.T("action.upload")
+	}
+	if b.u.class != expanded { // a desktop has the keys and the menu
+		out = append(out, selAction{&b.copyBtn, icCopy, i18n.T("action.copy"), false}, selAction{&b.cutBtn, icCut, i18n.T("action.cut"), false})
 	}
 	if len(b.selected) == 1 {
 		out = append(out, selAction{&b.renBtn, icRename, i18n.T("action.rename"), false})
@@ -850,6 +965,12 @@ func (u *UI) phoneSelecting() bool {
 func (u *UI) selectionMenu(b *Browser) {
 	sel := b.selection()
 	m := &Menu{Title: i18n.F("files.selected", len(sel))}
+	if u.class == expanded { // the bar below has them elsewhere
+		m.Items = append(m.Items,
+			MenuItem{Icon: icCopy, Label: i18n.T("action.copy"), Keys: keyLabel("C"), Action: func() { b.toClip(sel, false) }},
+			MenuItem{Icon: icCut, Label: i18n.T("action.cut"), Keys: keyLabel("X"), Action: func() { b.toClip(sel, true) }},
+		)
+	}
 	if len(sel) == 1 {
 		e := sel[0]
 		if b.hasModes() {
@@ -859,13 +980,26 @@ func (u *UI) selectionMenu(b *Browser) {
 	if b.sess != nil && u.canCopyToLocal() {
 		m.Items = append(m.Items, MenuItem{Icon: icDownload, Label: i18n.F("files.tolocal", u.localDir()), Action: func() { u.copyBetween(b, sel, u.local) }})
 	}
-	m.Items = append(m.Items, MenuItem{Icon: icCopy, Label: i18n.T("files.copypaths"), Action: func() {
+	if u.class == expanded {
+		for _, a := range b.selActions() {
+			if a.click == &b.dlBtn {
+				m.Items = append(m.Items, MenuItem{Icon: a.icon, Label: a.label, Action: func() { u.fetchSelected(b) }})
+			}
+		}
+	}
+	m.Items = append(m.Items, MenuItem{Icon: icLink, Label: i18n.T("files.copypaths"), Action: func() {
 		paths := make([]string, len(sel))
 		for i, e := range sel {
 			paths[i] = e.Path
 		}
 		u.pendingCopy = strings.Join(paths, "\n")
 	}})
+	if len(sel) == 1 {
+		m.Items = append(m.Items, MenuItem{Icon: icInfo, Label: i18n.T("files.props"), Action: func() { u.showProperties(b, sel[0]) }})
+	}
+	if u.class == expanded {
+		m.Items = append(m.Items, MenuItem{Icon: icDelete, Label: i18n.T("action.delete"), Keys: delLabel, Danger: true, Action: func() { u.confirmDelete(b, sel) }})
+	}
 	u.openModal(m)
 }
 
@@ -929,14 +1063,18 @@ func (u *UI) ringCard(gtx C, s *Session, wide bool) D {
 		pctLabel = itoa(int(st.DiskPercent()+0.5)) + "%"
 	}
 	ringW := func(gtx C) D {
-		size := unit.Dp(116)
+		size := unit.Dp(100)
 		if wide {
 			size = 82
 		}
-		return ring(gtx, th, frac, size, size/10, func(gtx C) D {
+		from, to := th.P.RingA, th.P.RingB
+		if c := diskColor(th, st.DiskPercent()); c == th.P.Danger {
+			from, to = c, c
+		}
+		return ring(gtx, th, frac, size, size/10, from, to, func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 				rigid(func(gtx C) D {
-					sz := unit.Sp(30)
+					sz := unit.Sp(26)
 					if wide {
 						sz = 20
 					}
@@ -958,10 +1096,10 @@ func (u *UI) ringCard(gtx C, s *Session, wide bool) D {
 	}
 	if !wide {
 		return card(gtx, th, func(gtx C) D {
-			return layout.UniformInset(16).Layout(gtx, func(gtx C) D {
+			return th.Inset(14, 8, 14, 16).Layout(gtx, func(gtx C) D {
 				return th.Row(gtx, layout.Middle,
 					rigid(ringW),
-					spacerW(18),
+					spacerW(14),
 					flexed(1, func(gtx C) D {
 						if !st.Valid {
 							return th.Wrap(gtx, 14, i18n.T("ring.loading"), th.P.TextSec)
@@ -983,13 +1121,14 @@ func (u *UI) ringCard(gtx C, s *Session, wide bool) D {
 						}
 						return th.Col(gtx, children...)
 					}),
+					rigid(func(gtx C) D { return drawIcon(gtx, icCollapse{}, 22, th.P.TextMuted) }),
 				)
 			})
 		})
 	}
 	// Desktop: ring + labelled bars + system info in three columns.
 	return card(gtx, th, func(gtx C) D {
-		return layout.Inset{Top: 14, Bottom: 14, Left: 18, Right: 18}.Layout(gtx, func(gtx C) D {
+		return th.Inset(14, 10, 14, 18).Layout(gtx, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
 				rigid(ringW),
 				spacerW(14),
@@ -1041,6 +1180,7 @@ func (u *UI) ringCard(gtx C, s *Session, wide bool) D {
 						rigid(func(gtx C) D { return th.Text(gtx, 13, i18n.F("ring.bandwidth", bw), th.P.Text, false) }),
 					)
 				}),
+				rigid(func(gtx C) D { return drawIcon(gtx, icCollapse{}, 22, th.P.TextMuted) }),
 			)
 		})
 	})

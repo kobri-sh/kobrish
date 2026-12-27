@@ -588,6 +588,26 @@ func gio_onToplevelConfigure(data unsafe.Pointer, topLvl *C.struct_xdg_toplevel,
 		w.size = image.Pt(int(width), int(height))
 		w.updateOpaqueRegion()
 	}
+	// kobrish: the compositor maximizes too, with its shortcuts and by dragging.
+	if w.config.Mode != Windowed && w.config.Mode != Maximized {
+		return
+	}
+	mode := Windowed
+	for _, s := range unsafe.Slice((*C.uint32_t)(states.data), int(states.size)/4) {
+		if s == C.XDG_TOPLEVEL_STATE_MAXIMIZED {
+			mode = Maximized
+		}
+	}
+	if mode == w.config.Mode {
+		return
+	}
+	if mode == Maximized {
+		w.wsize = w.config.Size
+	} else if width == 0 && height == 0 && w.wsize != (image.Point{}) && w.scale > 0 {
+		w.size = w.wsize.Div(w.scale)
+	}
+	w.config.Mode = mode
+	w.ProcessEvent(ConfigEvent{Config: w.config})
 }
 
 //export gio_onToplevelDecorationConfigure

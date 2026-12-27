@@ -23,7 +23,6 @@ func main() {
 		w := new(app.Window)
 		w.Option(
 			app.Title("KobriSH"),
-			app.Size(unit.Dp(1280), unit.Dp(820)),
 			app.MinSize(unit.Dp(360), unit.Dp(560)),
 		)
 		if err := run(w); err != nil {

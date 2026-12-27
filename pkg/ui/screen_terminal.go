@@ -22,6 +22,7 @@ import (
 )
 
 type terminalScreen struct {
+	servers                                                        widget.Clickable
 	back, files, ports, more, addTab, pick, kb, paste, retry, edit widget.Clickable
 	dockAdd, dockHide                                              widget.Clickable
 	dockOpen                                                       widget.Clickable
@@ -271,6 +272,10 @@ func (u *UI) layoutTerm(gtx C, t *term.Terminal) D {
 
 func (ts *terminalScreen) header(gtx C, u *UI, s *Session) D {
 	th := u.th
+	many := len(u.sessions) > 1
+	if ts.servers.Clicked(gtx) {
+		u.openSwitcher(swAll)
+	}
 	p := th.P
 	fill(gtx, image.Rect(0, 0, gtx.Constraints.Max.X, gtx.Dp(66)), p.TermChrome)
 	return th.Inset(8, 6, 8, 6).Layout(gtx, func(gtx C) D {
@@ -284,27 +289,46 @@ func (ts *terminalScreen) header(gtx C, u *UI, s *Session) D {
 			}),
 			spacerW(4),
 			flexed(1, func(gtx C) D {
-				return th.Col(gtx,
-					rigid(func(gtx C) D {
-						title := i18n.T("app.name")
-						if s != nil {
-							title = s.Host.Title()
-						}
-						return th.Text(gtx, 17, title, p.TermChromeText, true)
-					}),
-					rigid(func(gtx C) D {
-						if s == nil {
-							return th.Text(gtx, 12, i18n.T("conn.none"), p.TermChromeMuted, false)
-						}
-						return th.Row(gtx, layout.Middle,
-							rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 8) }),
-							spacerW(6),
-							flexed(1, func(gtx C) D {
-								return th.Text(gtx, 12, s.Host.Label(), p.TermChromeMuted, false)
-							}),
-						)
-					}),
-				)
+				name := func(gtx C) D {
+					title := i18n.T("app.name")
+					if s != nil {
+						title = i18n.Keep(s.Host.Title())
+					}
+					return th.Text(gtx, 17, title, p.TermChromeText, true)
+				}
+				titles := func(gtx C) D {
+					return th.Col(gtx,
+						rigid(func(gtx C) D {
+							if !many {
+								return name(gtx)
+							}
+							arrow := gtx.Dp(20)
+							return th.Row(gtx, layout.Middle,
+								rigid(func(gtx C) D {
+									gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-arrow)
+									return name(gtx)
+								}),
+								rigid(func(gtx C) D { return drawIcon(gtx, icExpand, 20, p.TermChromeMuted) }),
+							)
+						}),
+						rigid(func(gtx C) D {
+							if s == nil {
+								return th.Text(gtx, 12, i18n.T("conn.none"), p.TermChromeMuted, false)
+							}
+							return th.Row(gtx, layout.Middle,
+								rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 8) }),
+								spacerW(6),
+								flexed(1, func(gtx C) D {
+									return th.Text(gtx, 12, s.Host.Label(), p.TermChromeMuted, false)
+								}),
+							)
+						}),
+					)
+				}
+				if !many {
+					return titles(gtx)
+				}
+				return pressable(gtx, th, &ts.servers, 8, titles)
 			}),
 			rigid(func(gtx C) D {
 				if s == nil || !s.connected() {
@@ -689,7 +713,7 @@ func (u *UI) layoutTermDock(gtx C) D {
 		u.shell.dockOpen, u.shell.dockMax = false, false
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	if ts.dockMaxBtn.Clicked(gtx) {
+	if ts.dockMaxBtn.Clicked(gtx) || doubleClicked(gtx, &u.shell.dockTitle) {
 		u.shell.dockMax = !u.shell.dockMax
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -736,7 +760,12 @@ func (u *UI) layoutTermDock(gtx C) D {
 			ts.handleActions(gtx, u, s, t)
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			rigid(func(gtx C) D { return u.criticalBar(gtx, s) }),
+			rigid(func(gtx C) D {
+				if u.files.shared { // it is above the files and the terminal already
+					return D{}
+				}
+				return u.criticalBar(gtx, s)
+			}),
 			rigid(func(gtx C) D {
 				return th.Inset(8, 6, 6, 12).Layout(gtx, func(gtx C) D {
 					title := i18n.T("term.session")
@@ -750,7 +779,15 @@ func (u *UI) layoutTermDock(gtx C) D {
 					return th.Row(gtx, layout.Middle,
 						rigid(func(gtx C) D { return drawIcon(gtx, icTerminal, 18, p.TermChromeText) }),
 						spacerW(8),
-						flexed(1, func(gtx C) D { return th.Text(gtx, 13, title, p.TermChromeText, true) }),
+						flexed(1, func(gtx C) D {
+							return titleArea(gtx, &u.shell.dockTitle, func(gtx C) D {
+								gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(32))
+								return layout.W.Layout(gtx, func(gtx C) D {
+									gtx.Constraints.Min.X = gtx.Constraints.Max.X
+									return th.Text(gtx, 13, title, p.TermChromeText, true)
+								})
+							})
+						}),
 						rigid(func(gtx C) D {
 							return tipButton(gtx, th, &ts.dockAdd, icAdd, 18, 32, p.TermChromeMuted, i18n.T("term.newtab"))
 						}),
@@ -765,10 +802,10 @@ func (u *UI) layoutTermDock(gtx C) D {
 							}
 							return tipButton(gtx, th, &ts.dockPos, dockIcon{bottom: !bottom, rtl: th.RTL}, 18, 32, p.TermChromeMuted, tip)
 						}),
-						rigid(func(gtx C) D { return tipButton(gtx, th, &ts.dockMaxBtn, maxIcon, 18, 32, p.TermChromeMuted, maxTip) }),
 						rigid(func(gtx C) D {
-							return tipButton(gtx, th, &ts.dockHide, icExpand, 18, 32, p.TermChromeMuted, i18n.T("tip.hidepanel"))
+							return tipButton(gtx, th, &ts.dockHide, icMinimize, 18, 32, p.TermChromeMuted, i18n.T("tip.minimize"))
 						}),
+						rigid(func(gtx C) D { return tipButton(gtx, th, &ts.dockMaxBtn, maxIcon, 18, 32, p.TermChromeMuted, maxTip) }),
 					)
 				})
 			}),

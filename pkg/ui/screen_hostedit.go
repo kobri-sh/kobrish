@@ -71,7 +71,7 @@ func (u *UI) editHost(h store.Host) {
 	}
 	e.port = mk(i18n.T("host.port"), port, "22")
 	e.port.Editor.InputHint = key.HintNumeric
-	e.user = mk(i18n.T("host.user"), h.User, "demo")
+	e.user = mk(i18n.T("host.user"), h.User, "root / deploy")
 	e.pass = mk(i18n.T("host.password"), h.Password, "")
 	e.pass.Secret = true
 	e.startDir = mk(i18n.T("host.startdir"), h.StartDir, "/var/www")
@@ -148,7 +148,8 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		auths, authLabels = auths[:2], authLabels[:2]
 	}
 	// Enter (the keyboard's action key) moves to the next field; in the last one it closes the
-	// keyboard.
+	// keyboard. On a desktop it connects from the password and from the last field.
+	enter := false
 	chain := []*Field{e.name, e.addr, e.port, e.user}
 	if e.auth != store.AuthAgent {
 		chain = append(chain, e.pass)
@@ -163,7 +164,9 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 			if _, ok := ev.(widget.SubmitEvent); !ok {
 				continue
 			}
-			if i+1 < len(chain) {
+			if !u.mobile() && (f == e.pass || i+1 == len(chain)) {
+				enter = true
+			} else if i+1 < len(chain) {
 				gtx.Execute(key.FocusCmd{Tag: &chain[i+1].Editor})
 			} else {
 				gtx.Execute(key.FocusCmd{})
@@ -190,7 +193,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	if e.catBtn.Clicked(gtx) {
 		u.pickCategory(e.name.Text(), e.category, func(id string) { e.category = id })
 	}
-	saveClicked, connectClicked := e.save.Clicked(gtx), e.saveConnect.Clicked(gtx)
+	saveClicked, connectClicked := e.save.Clicked(gtx), e.saveConnect.Clicked(gtx) || enter
 	if saveClicked || connectClicked {
 		if h, ok := e.collect(u); ok {
 			h = u.data.EditHost(e.orig, h)
@@ -203,7 +206,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 				}
 			}
 			if connectClicked {
-				u.browse(h, "")
+				u.browseEdited(h)
 			} else {
 				u.toastMsg(i18n.F("host.saved", h.Title()))
 			}
@@ -234,11 +237,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	items := []layout.Widget{
 		func(gtx C) D { return e.name.Layout(gtx, th) },
 		func(gtx C) D {
-			return th.Row(gtx, layout.Start,
-				flexed(3, func(gtx C) D { return e.addr.Layout(gtx, th) }),
-				spacerW(10),
-				flexed(1, func(gtx C) D { return e.port.Layout(gtx, th) }),
-			)
+			return th.fields(gtx, []float32{3, 1}, e.addr, e.port)
 		},
 		func(gtx C) D { return e.user.Layout(gtx, th) },
 		func(gtx C) D {

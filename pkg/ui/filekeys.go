@@ -1,6 +1,10 @@
 package ui
 
 import (
+	"runtime"
+	"strings"
+	"time"
+
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/op"
@@ -10,8 +14,8 @@ import (
 	"github.com/kobri-sh/kobrish/pkg/sftpx"
 )
 
-// fileKeys handles the keyboard in the desktop file pane in use:
-// arrows, Enter, Backspace, F2, Delete, Ctrl+A and F5.
+// fileKeys handles the keyboard in the desktop file pane in use, with the keys
+// that file managers have.
 func (u *UI) fileKeys(gtx C, b *Browser) {
 	area := clip.Rect{}.Push(gtx.Ops) // of no size, so it takes no clicks
 	event.Op(gtx.Ops, &b.keys)
@@ -22,11 +26,7 @@ func (u *UI) fileKeys(gtx C, b *Browser) {
 	}
 	filters := []event.Filter{key.FocusFilter{Target: &b.keys}}
 	if u.modal == nil && u.over == nil {
-		for _, n := range []key.Name{key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NameReturn, key.NameEnter,
-			key.NameDeleteBackward, key.NameDeleteForward, key.NameF2, key.NameF5} {
-			filters = append(filters, key.Filter{Focus: &b.keys, Name: n})
-		}
-		filters = append(filters, key.Filter{Focus: &b.keys, Name: "A", Required: key.ModShortcut})
+		filters = append(filters, paneKeys(&b.keys, u.th.RTL)...)
 	}
 	for {
 		ev, ok := gtx.Event(filters...)
@@ -36,68 +36,188 @@ func (u *UI) fileKeys(gtx C, b *Browser) {
 		if f, ok := ev.(key.FocusEvent); ok && f.Focus {
 			u.usePane(b)
 		}
-		e, ok := ev.(key.Event)
-		if !ok || e.State != key.Press {
-			continue
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			u.fileKey(b, e)
+			gtx.Execute(op.InvalidateCmd{})
 		}
-		sel := b.selection()
+	}
+}
+
+const onMac = runtime.GOOS == "darwin"
+
+// typeKeys are the keys that look for a name by its first letters.
+const typeKeys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+
+func paneKeys(tag event.Tag, rtl bool) []event.Filter {
+	var out []event.Filter
+	add := func(need, may key.Modifiers, names ...key.Name) {
+		for _, n := range names {
+			out = append(out, key.Filter{Focus: tag, Name: n, Required: need, Optional: may})
+		}
+	}
+	add(0, key.ModShift, key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown)
+	add(0, 0, key.NameReturn, key.NameEnter, key.NameDeleteBackward, key.NameDeleteForward, key.NameF2, key.NameF5, key.NameF11)
+	add(key.ModShortcut, 0, "A", "C", "X", "V")
+	add(key.ModShortcut|key.ModShift, 0, "N")
+	add(key.ModAlt, 0, key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameReturn, key.NameEnter)
+	if onMac {
+		add(key.ModShortcut, 0, "[", "]", "I", key.NameUpArrow, key.NameDeleteBackward)
+	}
+	for _, c := range typeKeys {
+		add(0, 0, key.Name(c))
+	}
+	return out
+}
+
+func (u *UI) fileKey(b *Browser, e key.Event) {
+	sel := b.selection()
+	shift := e.Modifiers.Contain(key.ModShift)
+	switch alt := e.Modifiers.Contain(key.ModAlt); {
+	case alt && (e.Name == key.NameLeftArrow || e.Name == key.NameRightArrow):
+		if (e.Name == key.NameLeftArrow) != u.th.RTL { // back points against the reading direction
+			b.goBack()
+		} else {
+			b.goForward()
+		}
+		return
+	case alt && e.Name == key.NameUpArrow, onMac && e.Modifiers.Contain(key.ModShortcut) && e.Name == key.NameUpArrow:
+		b.up()
+		return
+	case alt: // Enter
+		if len(sel) == 1 {
+			u.showProperties(b, sel[0])
+		}
+		return
+	case onMac && e.Modifiers.Contain(key.ModShortcut) && e.Name == key.NameDeleteBackward:
+		e.Name = key.NameDeleteForward
+	}
+	page := max(1, b.list.Position.Count-1)
+	switch e.Name {
+	case key.NameUpArrow:
+		b.moveCursor(-1, shift)
+	case key.NameDownArrow:
+		b.moveCursor(1, shift)
+	case key.NamePageUp:
+		b.moveCursor(-page, shift)
+	case key.NamePageDown:
+		b.moveCursor(page, shift)
+	case key.NameHome:
+		b.moveCursor(-len(b.view), shift)
+	case key.NameEnd:
+		b.moveCursor(len(b.view), shift)
+	case key.NameReturn, key.NameEnter:
+		if len(sel) == 1 && sel[0].IsDir {
+			b.open(sel[0].Path)
+		} else if len(sel) == 1 {
+			u.openEntry(b, sel[0])
+		}
+	case key.NameDeleteBackward:
+		b.up()
+	case key.NameDeleteForward:
+		if len(sel) > 0 {
+			u.confirmDelete(b, sel)
+		}
+	case key.NameF2:
+		if len(sel) == 1 {
+			u.renameDialog(b, sel[0])
+		}
+	case key.NameF11:
+		other := u.local
+		if b == other {
+			other = u.active.Remote
+		}
+		u.toggleMax(b, other)
+	case key.NameF5:
+		b.reload()
+	case "[":
+		b.goBack()
+	case "]":
+		b.goForward()
+	default:
+		if !e.Modifiers.Contain(key.ModShortcut) {
+			b.typeAhead(strings.ToLower(string(e.Name)))
+			return
+		}
 		switch e.Name {
-		case key.NameUpArrow:
-			b.moveCursor(-1)
-		case key.NameDownArrow:
-			b.moveCursor(1)
-		case key.NameHome:
-			b.moveCursor(-len(b.view))
-		case key.NameEnd:
-			b.moveCursor(len(b.view))
-		case key.NameReturn, key.NameEnter:
-			if len(sel) == 1 && sel[0].IsDir {
-				b.open(sel[0].Path)
-			} else if len(sel) == 1 {
-				u.openEntry(b, sel[0])
-			}
-		case key.NameDeleteBackward:
-			b.up()
-		case key.NameDeleteForward:
-			if len(sel) > 0 {
-				u.confirmDelete(b, sel)
-			}
-		case key.NameF2:
-			if len(sel) == 1 {
-				u.renameDialog(b, sel[0])
-			}
-		case key.NameF5:
-			b.reload()
 		case "A":
 			if !b.allSelected() {
 				b.selectAll()
 			}
+		case "C":
+			b.toClip(sel, false)
+		case "X":
+			b.toClip(sel, true)
+		case "V":
+			b.paste()
+		case "N":
+			u.newFolderDialog(b)
+		case "I":
+			if len(sel) == 1 {
+				u.showProperties(b, sel[0])
+			}
 		}
-		gtx.Execute(op.InvalidateCmd{})
 	}
 }
 
-// moveCursor selects the entry d places after the one last selected.
-func (b *Browser) moveCursor(d int) {
+// moveCursor selects the entry d rows from the one selected last, and keeps it
+// in view. extend selects everything on the way too.
+func (b *Browser) moveCursor(d int, extend bool) {
 	if len(b.view) == 0 {
 		return
 	}
 	at := -1
 	for i, e := range b.view {
-		if e.Path == b.cursor && b.selected[e.Path] {
+		if e.Path == b.cursor {
 			at = i
 		}
 	}
 	if at < 0 && d < 0 {
 		at = len(b.view)
 	}
-	at = max(0, min(at+d, len(b.view)-1))
-	b.cursor = b.view[at].Path
-	b.selected = map[string]bool{b.cursor: true}
+	b.goRow(max(0, min(at+d, len(b.view)-1)), extend)
+}
+
+// goRow selects row at, or up to it.
+func (b *Browser) goRow(at int, extend bool) {
+	if extend {
+		b.selectTo(b.view[at].Path)
+	} else {
+		b.selectOnly(b.view[at].Path)
+	}
 	if p := b.list.Position; at <= p.First {
 		b.list.ScrollTo(at)
 	} else if last := p.First + p.Count - 1; at >= last {
 		b.list.ScrollTo(p.First + at - last + 1)
+	}
+}
+
+// typeAhead selects the next name that starts with what is being typed. The
+// same letter again goes on to the next one.
+func (b *Browser) typeAhead(c string) {
+	now := time.Now()
+	if now.Sub(b.typedAt) > time.Second {
+		b.typed = ""
+	}
+	b.typedAt = now
+	b.typed += c
+	want, from := b.typed, 0
+	if strings.Trim(want, c) == "" {
+		want = c
+	}
+	for i, e := range b.view {
+		if e.Path == b.cursor && b.selected[e.Path] {
+			from = i
+			if len(want) == 1 {
+				from++
+			}
+		}
+	}
+	for n := range b.view {
+		i := (from + n) % len(b.view)
+		if strings.HasPrefix(strings.ToLower(b.view[i].Name), want) {
+			b.goRow(i, false)
+			return
+		}
 	}
 }
 

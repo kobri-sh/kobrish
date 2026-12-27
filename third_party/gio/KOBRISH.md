@@ -25,5 +25,10 @@ A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, us
   to a view that is gone, do nothing. Before, the app closed (leaving it while the keyboard was open was enough).
 - `text/gotext.go` (`Shape`): a glyph's horizontal offset is added, not subtracted. Before, Arabic letters such as
   ر before ع were drawn too far left, with a gap inside the word.
+- `text/gotext.go` (`replaceTabs`, `tabStops`): a tab is a space up to the next tab stop (4 columns). Before, it was drawn as
+  a box.
+- `app/os_x11.go` (`updateMode`), `app/os_wayland.go` (`gio_onToplevelConfigure`): `Config.Mode` says `Maximized` also when the
+  user maximized the window. Before, only what the app had asked for was known.
+- `widget/editor.go` (`Version`, `VisibleRows`): for the line numbers and the search of the built-in editor.
 
 To update Gio: copy the new version here, reapply these changes and drop the ones fixed upstream.

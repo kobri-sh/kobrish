@@ -16,11 +16,11 @@ import (
 // criticalEnv is connected to a server marked as important.
 func criticalEnv(t *testing.T, mobile bool) (*shotEnv, *sshtest.Server, *Session, func(string, func() bool)) {
 	t.Helper()
-	e, srv := newShotEnv(t, t.TempDir(), "en", "light", 1)
+	e, srv := newGuideEnv(t, t.TempDir(), "en")
 	u := e.u
 	w, h := 1280, 800
 	if mobile {
-		u.plat.Mobile, w, h = true, 360, 740
+		u.plat.Mobile, u.th.Touch, w, h = true, true, 360, 740
 	}
 	v, err := store.Open(u.plat.DataDir, "correct horse battery")
 	if err != nil {

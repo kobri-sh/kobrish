@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/kobri-sh/kobrish/pkg/ui"
 	"github.com/kobri-sh/kobrish/pkg/update"
@@ -37,10 +38,12 @@ func openURL(u string) error {
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return errors.New("not a web address")
 	}
-	return openWith(u)
+	_, err := openWith(u)
+	return err
 }
 
-// openFile opens a file in the default app for its type.
+// openFile opens a file in the default app for its type. It takes up to a few
+// seconds.
 func openFile(path string) error {
 	p, err := filepath.Abs(path)
 	if err != nil {
@@ -49,11 +52,24 @@ func openFile(path string) error {
 	if _, err := os.Stat(p); err != nil {
 		return err
 	}
-	return openWith(p)
+	done, err := openWith(p)
+	if err != nil {
+		return err
+	}
+	// Without an app for this type the opener fails at once.
+	select {
+	case err := <-done:
+		if err != nil {
+			return ui.ErrNoApp
+		}
+	case <-time.After(3 * time.Second):
+	}
+	return nil
 }
 
-// openWith hands an absolute path or a web address to the system.
-func openWith(u string) error {
+// openWith hands an absolute path or a web address to the system. The channel
+// gets the opener's result.
+func openWith(u string) (<-chan error, error) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -64,10 +80,11 @@ func openWith(u string) error {
 		cmd = exec.Command("xdg-open", u)
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
-	go cmd.Wait() // reap it
-	return nil
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return done, nil
 }
 
 // removeStale deletes the folders of temporary file copies left by windows

@@ -54,6 +54,9 @@ func TestMonkey(t *testing.T) {
 		h := h1
 		h.ID, h.Name, h.Critical = fmt.Sprintf("m%d", i), fmt.Sprintf("monkey %d", i), i == 0
 		u.data.PutHost(h)
+		if i < 2 {
+			u.connect(h, nil)
+		}
 	}
 	u.connect(h1, nil)
 
@@ -64,7 +67,7 @@ func TestMonkey(t *testing.T) {
 	size := sizes[0]
 	names := []key.Name{key.NameReturn, key.NameEscape, key.NameTab, key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow,
 		key.NameDeleteBackward, key.NameDeleteForward, key.NameF2, key.NameF5, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown, key.NameBack,
-		"A", "C", "V", "T", "W", "L", "F", "N"}
+		"A", "C", "V", "X", "V", "T", "W", "L", "F", "N", "K", key.NameF11, key.NameTab}
 	focusKeys := map[key.Name]key.FocusDirection{key.NameTab: key.FocusForward, key.NameUpArrow: key.FocusUp, key.NameDownArrow: key.FocusDown,
 		key.NameLeftArrow: key.FocusLeft, key.NameRightArrow: key.FocusRight}
 	pages := map[Page]int{}
@@ -100,7 +103,7 @@ func TestMonkey(t *testing.T) {
 			at = f32.Pt(r.Float32()*float32(size.X), r.Float32()*float32(size.Y))
 			b := pointer.ButtonPrimary
 			if !mobile && r.IntN(6) == 0 {
-				b = pointer.ButtonSecondary
+				b = []pointer.Buttons{pointer.ButtonSecondary, pointer.ButtonSecondary, pointer.ButtonQuaternary, pointer.ButtonQuinary}[r.IntN(4)]
 			}
 			note("click %v %v", at, b)
 			p(pointer.Move, 0)

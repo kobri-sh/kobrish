@@ -5,6 +5,7 @@ import (
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/widget"
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
@@ -50,6 +51,7 @@ func (u *UI) cancelPathEdit() bool {
 	for _, b := range bs {
 		if b != nil && b.pathEd.on {
 			b.pathEd.on = false
+			b.focusPane()
 			return true
 		}
 	}
@@ -119,6 +121,7 @@ func (b *Browser) goTo(text string) {
 			p.on = false
 			b.open(dir)
 			b.selectNext = file
+			b.focusPane() // the arrows and the first letters work at once
 		})
 	}()
 }
@@ -129,8 +132,21 @@ func (u *UI) pathBar(gtx C, b *Browser) D {
 	if p.bar.Clicked(gtx) || p.edit.Clicked(gtx) {
 		b.editPath()
 	}
+	if u.class != expanded && b.backBtn.Clicked(gtx) {
+		b.goBack()
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if !p.on {
+		if u.class != expanded {
+			gtx.Constraints.Min.Y = gtx.Dp(36) // the same with and without the Back button
+		}
 		return th.Row(gtx, layout.Middle,
+			rigid(func(gtx C) D {
+				if u.class == expanded || len(b.back) == 0 { // a desktop has it in the toolbar
+					return D{}
+				}
+				return tipButton(gtx, th, &b.backBtn, rtlMirror{icBack}, 20, 36, th.P.TextSec, i18n.T("tip.back"))
+			}),
 			flexed(1, func(gtx C) D {
 				return clickUnder(gtx, &p.bar, func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X

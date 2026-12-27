@@ -20,8 +20,8 @@ type PeerMerge struct {
 
 // MergePeer merges theirs, the shared data of peer, with this device's. On
 // first contact items both have (same server, same key) keep the peer's IDs,
-// and the peer's settings win: the device that runs MergePeer is the one that
-// joins.
+// and what the peer says about them and its settings win (joinBase): the
+// device that runs MergePeer is the one that joins.
 func (d *Data) MergePeer(peer string, theirs *Data) *PeerMerge {
 	from := d.shared()
 	mine := copyData(from)
@@ -34,7 +34,7 @@ func (d *Data) MergePeer(peer string, theirs *Data) *PeerMerge {
 		}
 	} else {
 		remap = adoptIDs(mine, theirs)
-		base.Settings = mine.Settings
+		base = joinBase(mine, theirs)
 	}
 	return &PeerMerge{Peer: peer, Merged: mergeData(base, mine, theirs).shared(), from: from, remap: remap}
 }

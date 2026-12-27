@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"path"
 	"runtime"
 	"strings"
 	"sync"
@@ -69,7 +70,8 @@ type Platform struct {
 	// turns update notices off (phones, dev builds, no repository yet).
 	UpdateURL string
 	// OpenFile opens a file in the system's default app for its type; nil
-	// when unsupported (phones).
+	// when unsupported (phones). It is called from goroutines and may take a
+	// few seconds, to return ErrNoApp when no app takes the file.
 	OpenFile func(path string) error
 	// CacheDir holds temporary copies of server files open in other apps.
 	CacheDir string
@@ -218,10 +220,14 @@ type UI struct {
 	termPal termPalCache // termColors, worked out once per palette
 	over    *popupMenu   // a text field's menu, above any modal
 	overDo  func(gtx C)  // what was chosen in it
-	toast   toastState
-	class   sizeClass
-	now     time.Time
-	size    image.Point
+
+	clip             *fileClip // files copied or cut (filepaste.go)
+	pasteOK, pasteNo widget.Clickable
+	toast            toastState
+	batches          []*batch
+	class            sizeClass
+	now              time.Time
+	size             image.Point
 
 	lastActivity time.Time
 	pendingCopy  string
@@ -242,6 +248,8 @@ type UI struct {
 	xferScr   transfersScreen
 	setScr    settingsScreen
 	editorScr editorScreen
+	tabs      serverTabs
+	drag      paneDrag
 	svcScr    servicesScreen
 	rootAsk   func() // gives up the sudo password being asked for (root.go)
 	shell     shellState
@@ -510,6 +518,9 @@ func (u *UI) goBack() bool {
 	if u.clearSelection() {
 		return true
 	}
+	if u.page == PageFiles && u.class != expanded && u.active != nil && u.active.Remote != nil && u.phonePane().goBack() {
+		return true
+	}
 	if n := len(u.back); n > 0 {
 		u.page = u.back[n-1]
 		u.back = u.back[:n-1]
@@ -573,6 +584,7 @@ func (u *UI) Layout(gtx C) D {
 	u.lastFrame.Store(time.Now().UnixNano())
 	u.drain()
 	u.syncTick()
+	u.noteUse()
 	if wasIdle {
 		// Back after an idle spell (often from the background): reconnect
 		// what was closed meanwhile, and check every other connection now
@@ -663,6 +675,15 @@ func (u *UI) handleGlobalKeys(gtx C) {
 	if t := u.frontTerm(); t == nil || !t.Focused() || u.modal != nil || u.locked {
 		filters = append(filters, key.Filter{Name: key.NameEscape}, key.Filter{Name: "L", Required: key.ModShortcut})
 	}
+	if !u.locked && len(u.sessions) > 0 {
+		filters = append(filters, key.Filter{Name: "K", Required: key.ModShortcut | key.ModShift})
+		if u.modal == nil && len(u.sessions) > 1 {
+			filters = append(filters, key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift})
+		}
+		if u.tabs.cycle != nil {
+			filters = append(filters, key.Filter{Name: key.NameCtrl, Optional: key.ModCtrl | key.ModShift})
+		}
+	}
 	// Enter in a dialog without text fields presses its main (last) button. Only asked for while
 	// such a dialog is open: Gio would otherwise give Enter to this filter before a focused field.
 	// Not for dialogs that must be answered deliberately (trusting a host key).
@@ -676,12 +697,32 @@ func (u *UI) handleGlobalKeys(gtx C) {
 			break
 		}
 		e, ok := ev.(key.Event)
+		if ok && e.Name == key.NameCtrl && e.State == key.Release {
+			u.tabs.cycle = nil // this is the one
+			u.noteUse()
+		}
 		if !ok || e.State != key.Press {
 			continue
 		}
 		switch e.Name {
+		case key.NameTab:
+			by := 1
+			if e.Modifiers.Contain(key.ModShift) {
+				by = -1
+			}
+			u.cycleServers(by)
+		case "K":
+			if _, open := u.modal.(*switcher); open {
+				u.modal = nil
+			} else if u.modal == nil {
+				u.openSwitcher(swAll)
+			}
 		case key.NameBack, key.NameEscape:
-			if u.over == nil && u.modal == nil && (u.termScr.closeFind() || u.cancelPathEdit() || u.clearSearch(gtx)) {
+			if u.over == nil && u.modal == nil && (u.termScr.closeFind() || u.page == PageEditor && u.editorScr.closeFind() || u.cancelPathEdit() || u.clearSearch(gtx)) {
+				continue
+			}
+			if u.drag.on {
+				u.drag.stop()
 				continue
 			}
 			// On the desktop Esc closes things; only the forms with a back arrow are left with it.
@@ -790,6 +831,22 @@ func (u *UI) recordTransfer(v sftpx.JobView) {
 	if u.data == nil {
 		return
 	}
+	if v.State == sftpx.Done && v.Skipped > 0 {
+		key := "xfer.skipped"
+		if v.Op == sftpx.OpMove {
+			key = "xfer.kept"
+		}
+		u.info(v.Name, i18n.F(key, v.Skipped))
+	}
+	if v.State == sftpx.Done {
+		u.batchDone(v.ID)
+	}
+	if v.Host == "" { // within one machine: not a transfer
+		if v.State == sftpx.Failed {
+			u.toastErr(i18n.F("xfer.failed", v.Name, errText(v.Err)))
+		}
+		return
+	}
 	r := store.TransferRecord{Name: v.Name, HostName: v.Host, Remote: v.Remote, Size: v.Total, Upload: v.Upload,
 		OK: v.State == sftpx.Done, Time: v.Finished}
 	if v.Err != nil {
@@ -802,8 +859,8 @@ func (u *UI) recordTransfer(v sftpx.JobView) {
 	}
 	// Refresh listings that may show the new file.
 	for _, s := range u.sessions {
-		if s.Remote != nil && v.Upload {
-			s.Remote.refreshSoon()
+		if s.Remote != nil && v.Upload && s.Remote.hostName() == v.Host {
+			s.Remote.refreshIn(path.Dir(v.Remote))
 		}
 	}
 	if !v.Upload && u.local != nil {
@@ -821,7 +878,9 @@ func errText(err error) string {
 		key string
 	}{
 		{fs.ErrNotExist, "err.notexist"}, {fs.ErrPermission, "err.permission"}, {fs.ErrExist, "err.exists"},
-		{syscall.ENOSPC, "err.nospace"}, {sftp.ErrSSHFxConnectionLost, "err.lost"},
+		{sftpx.ErrInside, "err.inside"}, {sftpx.ErrSame, "err.same"}, {sftpx.ErrOtherKind, "err.otherkind"}, {sftpx.ErrSpecial, "err.special"},
+		{sftpx.ErrBadName, "err.badlocal"},
+		{syscall.ENOSPC, "err.nospace"}, {ErrNoApp, "err.noapp"}, {sftp.ErrSSHFxConnectionLost, "err.lost"},
 	} {
 		if errors.Is(err, r.err) {
 			return i18n.T(r.key)

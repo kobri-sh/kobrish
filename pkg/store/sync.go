@@ -329,6 +329,7 @@ func (d *Data) shared() *Data {
 	s.Sync = nil
 	st := &s.Settings
 	st.DownloadDir, st.TermDock, st.FolderCounts = "", "", ""
+	st.DownloadAuto, st.OneClick, st.StatsOpen = false, false, false
 	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin = 0, 0, 0
 	st.FoldedCats = nil
 	return s
@@ -359,6 +360,7 @@ func (d *Data) applyShared(m *Data) {
 	s.DownloadDir, s.TermDock, s.FolderCounts = keep.DownloadDir, keep.TermDock, keep.FolderCounts
 	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin
 	s.FoldedCats = keep.FoldedCats
+	s.DownloadAuto, s.OneClick, s.StatsOpen = keep.DownloadAuto, keep.OneClick, keep.StatsOpen
 	d.Settings = s
 	d.extra = m.extra
 	d.normalize()
@@ -408,6 +410,47 @@ func adoptIDs(mine, theirs *Data) map[string]string {
 		}
 	}
 	return hostIDs
+}
+
+// joinBase is what a device that joins (mine, after adoptIDs) is merged against. What the devices
+// already syncing say wins, for the settings and for each server, key and trusted host key both
+// have: a new device must not change how the others log in, or which server they trust. It only
+// fills in what they left empty. Servers and keys that one side has are kept.
+func joinBase(mine, theirs *Data) *Data {
+	return &Data{
+		Settings:   mine.Settings,
+		Hosts:      joinItems(mine.Hosts, theirs.Hosts, hostID),
+		Keys:       joinItems(mine.Keys, theirs.Keys, keyID),
+		KnownHosts: joinItems(mine.KnownHosts, theirs.KnownHosts, knownHostID),
+	}
+}
+
+// joinItems returns the items of mine that theirs has too, without the fields that are empty there:
+// in a merge those count as changed by mine, the others as unchanged.
+func joinItems[T any](mine, theirs []T, id func(T) string) []T {
+	has := map[string]object{}
+	for _, t := range theirs {
+		has[id(t)] = toObject(t)
+	}
+	var out []T
+	for _, m := range mine {
+		t, ok := has[id(m)]
+		if !ok {
+			continue
+		}
+		o := toObject(m)
+		for k := range o {
+			switch string(t[k]) {
+			case "", `""`, "false", "0", "null":
+				delete(o, k)
+			}
+		}
+		var item T
+		if b, err := json.Marshal(o); err == nil && json.Unmarshal(b, &item) == nil {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // --- a round ----------------------------------------------------------------------
@@ -478,16 +521,13 @@ func SyncRound(r SyncRemote, cfg SyncConfig, local *Data) (SyncResult, error) {
 		merged := mine
 		if theirs != nil {
 			base := &Data{}
+			if joining {
+				base = joinBase(mine, theirs)
+			}
 			if cfg.Base != "" {
 				if err := json.Unmarshal([]byte(cfg.Base), base); err != nil {
 					base = &Data{}
 				}
-			}
-			if joining {
-				// Settings come from the devices already syncing; a device
-				// that joins would otherwise push its own defaults over them.
-				// Servers and keys of both sides are kept.
-				base.Settings = mine.Settings
 			}
 			merged = mergeData(base, mine, theirs).shared()
 		}

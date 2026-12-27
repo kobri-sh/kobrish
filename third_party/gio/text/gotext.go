@@ -411,7 +411,52 @@ func (s *shaperImpl) shapeAndWrapText(params Parameters, txt []rune) (_ []shapin
 		wc.Truncator = s.shapeText(params.PxPerEm, params.Locale, []rune(params.Truncator))[0]
 	}
 	// Wrap outputs into lines.
-	return s.wrapper.WrapParagraph(wc, params.MaxWidth, txt, shaping.NewSliceIterator(s.shapeText(params.PxPerEm, params.Locale, txt)))
+	tabs := slices.Contains(txt, '\t') // kobrish
+	outs := s.shapeText(params.PxPerEm, params.Locale, replaceTabs(txt))
+	if tabs {
+		tabStops(outs, txt)
+	}
+	return s.wrapper.WrapParagraph(wc, params.MaxWidth, txt, shaping.NewSliceIterator(outs))
+}
+
+// tabWidth is the distance between tab stops, in spaces.
+const tabWidth = 4
+
+// replaceTabs returns txt with spaces for its tabs, which fonts have no glyph
+// for: they were drawn as a box. (kobrish)
+func replaceTabs(txt []rune) []rune {
+	if !slices.Contains(txt, '\t') {
+		return txt
+	}
+	out := slices.Clone(txt)
+	for i, r := range out {
+		if r == '\t' {
+			out[i] = ' '
+		}
+	}
+	return out
+}
+
+// tabStops widens the spaces that stand for the tabs of txt so that what
+// follows starts at the next tab stop. (kobrish)
+func tabStops(outs []shaping.Output, txt []rune) {
+	var x fixed.Int26_6
+	for i := range outs {
+		out := &outs[i]
+		for j := range out.Glyphs {
+			g := &out.Glyphs[j]
+			if g.RuneCount == 1 && g.GlyphCount == 1 && g.ClusterIndex < len(txt) && txt[g.ClusterIndex] == '\t' && g.Advance > 0 {
+				stop := g.Advance * tabWidth
+				adv := stop - x%stop
+				if adv < g.Advance/2 { // rounding: we are at the stop already
+					adv += stop
+				}
+				out.Advance += adv - g.Advance
+				g.Advance, g.XAdvance = adv, adv
+			}
+			x += g.Advance
+		}
+	}
 }
 
 // replaceControlCharacters replaces problematic unicode

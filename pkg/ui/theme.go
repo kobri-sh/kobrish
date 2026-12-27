@@ -228,6 +228,37 @@ func (t *Theme) RowSpacing(gtx layout.Context, align layout.Alignment, sp layout
 	return layout.Flex{Axis: layout.Horizontal, Alignment: align, Spacing: sp}.Layout(gtx, children...)
 }
 
+// fields lays inputs out side by side from the reading start edge, as wide as weights say.
+// Unlike in a Row, Tab goes through them in reading order in Arabic too: focus follows the
+// order of drawing, which a reversed Row turns around.
+func (t *Theme) fields(gtx layout.Context, weights []float32, fields ...*Field) layout.Dimensions {
+	gap := gtx.Dp(10)
+	room := gtx.Constraints.Max.X - gap*(len(fields)-1)
+	var sum float32
+	for _, w := range weights {
+		sum += w
+	}
+	size := image.Pt(gtx.Constraints.Max.X, 0)
+	x := 0
+	for i, f := range fields {
+		gtx := gtx
+		w := int(float32(room) * weights[i] / sum)
+		if i == len(fields)-1 {
+			w = size.X - x
+		}
+		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
+		at := x
+		if t.RTL {
+			at = size.X - x - w
+		}
+		o := op.Offset(image.Pt(at, 0)).Push(gtx.Ops)
+		size.Y = max(size.Y, f.Layout(gtx, t).Size.Y)
+		o.Pop()
+		x += w + gap
+	}
+	return layout.Dimensions{Size: size}
+}
+
 // Col lays children out vertically, aligned to the reading start edge.
 func (t *Theme) Col(gtx layout.Context, children ...layout.FlexChild) layout.Dimensions {
 	a := layout.Start

@@ -41,13 +41,14 @@ type shotEnv struct {
 	router input.Router
 	out    string
 	scale  float32
+	ahead  time.Duration // what the app takes the time to be, past now
 }
 
 func (e *shotEnv) frame(w, h int) *op.Ops {
 	ops := new(op.Ops)
 	gtx := layout.Context{
 		Ops:         ops,
-		Now:         time.Now(),
+		Now:         time.Now().Add(e.ahead),
 		Metric:      unit.Metric{PxPerDp: e.scale, PxPerSp: e.scale},
 		Constraints: layout.Exact(image.Pt(w, h)),
 		Source:      e.router.Source(),

@@ -182,6 +182,7 @@ type homeScreen struct {
 
 type hostRowW struct {
 	click, more, term widget.Clickable
+	ctx               bool // for right-clicks
 	held              bool // pressed long enough to select; its release is no click
 }
 
@@ -440,12 +441,12 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 	if r.term.Clicked(gtx) {
 		u.connect(host, func(s *Session) { s.showShell("") })
 	}
-	if r.more.Clicked(gtx) {
+	selecting := u.selectingHosts()
+	if right := rightClicked(gtx, &r.ctx); r.more.Clicked(gtx) || right && !selecting {
 		u.hostMenu(host)
 	}
-	selecting := u.selectingHosts()
 	on := selecting && u.hostChosen(host)
-	return pressable(gtx, th, &r.click, 16, func(gtx C) D {
+	body := func(gtx C) D {
 		return card(gtx, th, func(gtx C) D {
 			return th.Inset(12, 4, 12, 14).Layout(gtx, func(gtx C) D {
 				return th.Row(gtx, layout.Middle,
@@ -505,7 +506,8 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 				)
 			})
 		})
-	})
+	}
+	return contextArea(gtx, &r.ctx, func(gtx C) D { return pressable(gtx, th, &r.click, 16, body) })
 }
 
 func (u *UI) hostMenu(host store.Host) {
@@ -523,6 +525,17 @@ func (u *UI) hostMenu(host store.Host) {
 		}},
 		{Icon: star, Label: fav, Action: func() { u.setFavorite(host.ID, !host.Favorite) }},
 	}}
+	// One that tries to come back can be told to stop, too.
+	if i := slices.IndexFunc(u.sessions, func(s *Session) bool {
+		return s.Host.ID == host.ID && (s.State == sConnected || s.State == sConnecting || s.retrying)
+	}); i >= 0 {
+		s := u.sessions[i]
+		m.Items = append(m.Items, MenuItem{Icon: icPower, Label: i18n.T("hosts.disconnect"), Action: func() {
+			if u.hasSession(s) {
+				u.askClose(s)
+			}
+		}})
+	}
 	if u.proFeatures() {
 		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
 			u.pickCategory(host.Title(), host.Category, func(id string) { u.setCategory(host.ID, id) })
@@ -593,7 +606,7 @@ func (u *UI) sessionCard(gtx C, s *Session) D {
 		}
 	}
 	if s.closeBtn.Clicked(gtx) {
-		s.close()
+		u.askClose(s)
 	}
 	if s.editBtn.Clicked(gtx) {
 		u.editSession(s)
@@ -603,7 +616,10 @@ func (u *UI) sessionCard(gtx C, s *Session) D {
 		u.setFavorite(host.ID, !host.Favorite)
 		host, saved = u.data.Host(s.Host.ID)
 	}
-	return pressable(gtx, th, &s.open, 16, func(gtx C) D {
+	if right := rightClicked(gtx, &s.cardCtx); (s.menuBtn.Clicked(gtx) || right) && saved {
+		u.hostMenu(host)
+	}
+	body := func(gtx C) D {
 		return card(gtx, th, func(gtx C) D {
 			return th.Inset(14, 6, 14, 16).Layout(gtx, func(gtx C) D {
 				return th.Row(gtx, layout.Middle,
@@ -658,10 +674,17 @@ func (u *UI) sessionCard(gtx C, s *Session) D {
 						}
 						return tipButton(gtx, th, &s.closeBtn, icClose, 24, 44, th.P.TextSec, i18n.T("action.close"))
 					}),
+					rigid(func(gtx C) D {
+						if !saved || !s.connected() {
+							return D{}
+						}
+						return tipButton(gtx, th, &s.menuBtn, icMore, 24, 44, th.P.TextSec, i18n.T("tip.more"))
+					}),
 				)
 			})
 		})
-	})
+	}
+	return contextArea(gtx, &s.cardCtx, func(gtx C) D { return pressable(gtx, th, &s.open, 16, body) })
 }
 
 // transferRecordRow is a "Recent SFTP Transfers" item.

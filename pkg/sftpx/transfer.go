@@ -27,6 +27,15 @@ const (
 // RunFunc performs a job; it must honor ctx and report progress via the job.
 type RunFunc func(ctx context.Context, j *Job) error
 
+// Op is what a job does.
+type Op int
+
+const (
+	OpTransfer Op = iota // download or upload
+	OpCopy               // paste: a copy
+	OpMove               // paste: a move
+)
+
 // Job is one queued transfer (a file, a tree or a zip).
 type Job struct {
 	ID     int
@@ -35,8 +44,11 @@ type Job struct {
 	Remote string // remote path, for history
 	Upload bool
 
-	total atomic.Int64
-	done  atomic.Int64
+	Op Op
+
+	total   atomic.Int64
+	done    atomic.Int64
+	skipped atomic.Int64
 
 	run      RunFunc
 	resume   bool
@@ -56,6 +68,9 @@ func (j *Job) AddTotal(n int64) { j.total.Add(n) }
 // Progress adds n transferred bytes.
 func (j *Job) Progress(n int64) { j.done.Add(n) }
 
+// Skip counts something that was left out: a link, a device.
+func (j *Job) Skip() { j.skipped.Add(1) }
+
 // Resuming reports whether this run is a retry that may continue partial files.
 func (j *Job) Resuming() bool { return j.resume }
 
@@ -66,7 +81,9 @@ type JobView struct {
 	Host     string
 	Remote   string
 	Upload   bool
+	Op       Op
 	State    State
+	Skipped  int64 // links and the like that were left out
 	Done     int64
 	Total    int64
 	Rate     float64 // bytes/s
@@ -125,9 +142,14 @@ func (q *Queue) SetParallel(n int) {
 
 // Add enqueues a job.
 func (q *Queue) Add(name, host, remote string, upload bool, run RunFunc) int {
+	return q.AddOp(OpTransfer, name, host, remote, upload, run)
+}
+
+// AddOp enqueues a job that does op.
+func (q *Queue) AddOp(op Op, name, host, remote string, upload bool, run RunFunc) int {
 	q.mu.Lock()
 	q.nextID++
-	j := &Job{ID: q.nextID, Name: name, Host: host, Remote: remote, Upload: upload, run: run}
+	j := &Job{ID: q.nextID, Name: name, Host: host, Remote: remote, Upload: upload, Op: op, run: run}
 	q.jobs = append(q.jobs, j)
 	q.mu.Unlock()
 	q.schedule()
@@ -247,6 +269,7 @@ func (q *Queue) Retry(id int) {
 			j.state, j.err, j.rate, j.resume = Queued, nil, 0, true
 			j.total.Store(0)
 			j.done.Store(0)
+			j.skipped.Store(0)
 		}
 	}
 	q.mu.Unlock()
@@ -300,7 +323,7 @@ func (q *Queue) Active() (n int, rate float64) {
 
 func (j *Job) view() JobView {
 	return JobView{
-		ID: j.ID, Name: j.Name, Host: j.Host, Remote: j.Remote, Upload: j.Upload,
+		ID: j.ID, Name: j.Name, Host: j.Host, Remote: j.Remote, Upload: j.Upload, Op: j.Op, Skipped: j.skipped.Load(),
 		State: j.state, Done: j.done.Load(), Total: j.total.Load(), Rate: j.rate, Err: j.err,
 		Finished: j.finished,
 	}
@@ -363,6 +386,9 @@ func CopyFile(ctx context.Context, j *Job, src FS, srcPath string, dst FS, dstPa
 	if err != nil {
 		return err
 	}
+	if !fi.Mode().IsRegular() {
+		return ErrSpecial
+	}
 	in, err := src.Open(srcPath)
 	if err != nil {
 		return err
@@ -380,6 +406,9 @@ func CopyFile(ctx context.Context, j *Job, src FS, srcPath string, dst FS, dstPa
 	if err != nil {
 		return err
 	}
+	if m := fi.Mode().Perm(); m&0o044 != 0o044 && (src.Remote() || localModes) {
+		dst.Chmod(dstPath, m|0o200) // private from the start, not only when it is complete
+	}
 	j.Progress(offset)
 	err = copyStream(ctx, j, out, in, src.Remote(), fi.Size()-offset)
 	if cerr := out.Close(); err == nil {
@@ -395,45 +424,6 @@ func CopyFile(ctx context.Context, j *Job, src FS, srcPath string, dst FS, dstPa
 // as rw-rw-rw-, which would let everyone on the server change an upload, and Android's shared
 // storage as rw-rw----, which a web server couldn't read. The server's own default applies there.
 var localModes = runtime.GOOS != "windows" && runtime.GOOS != "android"
-
-// CopyTree copies a file or directory recursively from src to dst.
-func CopyTree(ctx context.Context, j *Job, src FS, srcPath string, dst FS, dstPath string) error {
-	size, err := TreeSize(ctx, src, srcPath)
-	if err != nil {
-		return err
-	}
-	j.AddTotal(size)
-	return copyTree(ctx, j, src, srcPath, dst, dstPath)
-}
-
-func copyTree(ctx context.Context, j *Job, src FS, srcPath string, dst FS, dstPath string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	fi, err := src.Stat(srcPath)
-	if err != nil {
-		return err
-	}
-	if !fi.IsDir() {
-		return CopyFile(ctx, j, src, srcPath, dst, dstPath)
-	}
-	if err := dst.MkdirAll(dstPath); err != nil {
-		return err
-	}
-	kids, err := src.ReadDir(srcPath)
-	if err != nil {
-		return err
-	}
-	for _, k := range kids {
-		if k.Mode()&fs.ModeSymlink != 0 {
-			continue // never follow links while copying trees
-		}
-		if err := copyTree(ctx, j, src, src.Join(srcPath, k.Name()), dst, dst.Join(dstPath, k.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 // TreeSize sums regular file sizes under p.
 func TreeSize(ctx context.Context, f FS, p string) (int64, error) {

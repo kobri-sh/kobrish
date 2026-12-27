@@ -358,3 +358,56 @@ func TestSyncAddServerLater(t *testing.T) {
 		t.Fatalf("b: %+v, %d hosts", b.Sync, len(b.Hosts))
 	}
 }
+
+// TestJoinKeepsOthersLogin: a device that joins doesn't change how the others log in to a server both have, or which host key they
+// trust. It only fills in what is empty there.
+func TestJoinKeepsOthersLogin(t *testing.T) {
+	a := NewData()
+	k := a.PutKey(Key{Name: "work", PrivatePEM: "PEM", Fingerprint: "SHA256:k"})
+	web := a.PutHost(Host{Name: "web1", Addr: "web.example", User: "demo", Auth: AuthKey, KeyID: k.ID, StartDir: "/srv"})
+	a.PutKnownHost(KnownHost{Host: "web.example:22", Key: "good"})
+	b := NewData()
+	bk := b.PutKey(Key{Name: "phone's name", PrivatePEM: "PEM", Passphrase: "pp", Fingerprint: "SHA256:k"})
+	bweb := b.PutHost(Host{Name: "web", Addr: "web.example", User: "demo", Auth: AuthPassword, Password: "pw", Critical: true, StartDir: "/tmp"})
+	db := b.PutHost(Host{Name: "db", Addr: "db.example", User: "demo", Auth: AuthKey, KeyID: bk.ID})
+	b.PutKnownHost(KnownHost{Host: "web.example:22", Key: "other"})
+	b.PutKnownHost(KnownHost{Host: "db.example:22", Key: "db"})
+
+	check := func(how string, d *Data) {
+		t.Helper()
+		h, _ := d.Host(web.ID)
+		if h.Name != "web1" || h.Auth != AuthKey || h.KeyID != k.ID || h.StartDir != "/srv" {
+			t.Errorf("%s: the others' server became %+v", how, h)
+		}
+		if !h.Critical || h.Password != "pw" {
+			t.Errorf("%s: what was empty there isn't filled in: %+v", how, h)
+		}
+		if key, _ := d.Key(k.ID); key.Name != "work" || key.Passphrase != "pp" {
+			t.Errorf("%s: key %+v", how, key)
+		}
+		if h, ok := d.Host(db.ID); !ok || h.KeyID != k.ID || len(d.Hosts) != 2 || len(d.KnownHosts) != 2 {
+			t.Errorf("%s: %d servers, %d host keys, db %+v", how, len(d.Hosts), len(d.KnownHosts), h)
+		}
+		for _, kh := range d.KnownHosts {
+			if kh.Host == "web.example:22" && kh.Key != "good" {
+				t.Errorf("%s: the trusted host key was replaced", how)
+			}
+		}
+	}
+	check("over Wi-Fi", b.MergePeer("a", a.Shared()).Merged)
+
+	r := &memRemote{}
+	cfg, _ := NewSyncConfig(web.ID, "")
+	if _, err := SyncRound(r, cfg, a); err != nil {
+		t.Fatal(err)
+	}
+	join, err := JoinSyncConfig(bweb.ID, "", cfg.Code())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := SyncRound(r, join, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("through a server", res.Shared)
+}

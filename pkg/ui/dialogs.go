@@ -110,6 +110,7 @@ type Dialog struct {
 	NoDismiss bool
 	NoEnter   bool // Enter doesn't press the main button
 	Wide      bool
+	Stacked   bool // buttons below each other on phones, where they don't fit in a row
 	OnDismiss func()
 
 	clicks  widgetClicks
@@ -166,6 +167,16 @@ func (d *Dialog) Layout(gtx C, u *UI) D {
 		buttons := func(gtx C) D {
 			// Full width so the spacer pushes the buttons to the end edge.
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			if d.Stacked && u.class == compact {
+				var col []layout.FlexChild
+				for i := len(d.Buttons) - 1; i >= 0; i-- {
+					b := d.Buttons[i]
+					col = append(col, rigid(func(gtx C) D {
+						return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return button(gtx, th, d.clicks.at(i), b.Kind, nil, b.Label) })
+					}))
+				}
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, col...)
+			}
 			children := []layout.FlexChild{flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} })}
 			for i, b := range d.Buttons {
 				i, b := i, b
@@ -292,6 +303,7 @@ func (d *Dialog) press(u *UI, i int) {
 type MenuItem struct {
 	Icon   Icon
 	Label  string
+	Keys   string // its shortcut, shown on a desktop
 	Danger bool
 	// Selected marks the current choice (teal text on a soft teal row).
 	Selected bool
@@ -481,6 +493,13 @@ func menuRow(gtx C, th *Theme, it MenuItem, c color.NRGBA) D {
 			return th.Inset(0, 16, 0, 0).Layout(gtx, func(gtx C) D { return drawIcon(gtx, it.Icon, 22, ic) })
 		}),
 		flexed(1, func(gtx C) D { return Fill(gtx, func(gtx C) D { return th.Text(gtx, 15, it.Label, c, it.Selected) }) }),
+		rigid(func(gtx C) D {
+			if it.Keys == "" || th.Touch {
+				return D{}
+			}
+			gtx.Locale = ltrLocale
+			return th.Text(gtx, 12, it.Keys, th.P.TextMuted, false)
+		}),
 		rigid(func(gtx C) D {
 			if it.Trail == nil {
 				return D{}
@@ -786,8 +805,8 @@ func (u *UI) sortMenu(b *Browser) {
 	for i, l := range labels {
 		i := i
 		var trail Icon
-		if b.sortBy == i {
-			trail = dotIcon{}
+		if b.sortBy == i { // choosing it again turns the order around
+			trail = sortArrow(b.desc)
 		}
 		m.Items = append(m.Items, MenuItem{Icon: icSort, Label: l, Selected: b.sortBy == i, Trail: trail, Action: func() {
 			if b.sortBy == i {

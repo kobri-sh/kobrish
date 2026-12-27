@@ -176,6 +176,22 @@ func guideShots(t *testing.T, out, lang string) {
 	e.shoot(name("06b-local"), dw, dh)
 	sess.panes = minLocal
 
+	// Several servers: the tabs, and the list over them.
+	more := fakeSessions(u, 9, sConnected)
+	more[3].State = sFailed
+	for _, i := range []int{5, 1} {
+		u.switchTo(more[i])
+		e.frame(dw, dh)
+	}
+	u.switchTo(sess)
+	u.openSwitcher(swAll)
+	e.shoot(name("10b-servers"), dw, dh)
+	u.closeModal()
+	for _, s := range more {
+		s.close()
+		u.data.DeleteHost(s.Host.ID)
+	}
+
 	// 6–9. Keys, tunnels, favorites, transfers, settings.
 	u.navigateRoot(PageKeys)
 	e.shoot(name("11-keys"), dw, dh)

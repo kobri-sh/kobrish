@@ -26,7 +26,7 @@ func rtlSpans(cells []*uv.Cell) []span {
 		end, gap := i+1, 0
 		for j := i + 1; j < len(cells); j++ {
 			s := cellText(cells[j])
-			if isRTL(s) || isMark(s) || isDigit(s) {
+			if isRTL(s) || isMark(s) || isDigit(s) || isRTLPunct(s) {
 				end, gap = j+1, 0
 				continue
 			}
@@ -40,11 +40,33 @@ func rtlSpans(cells []*uv.Cell) []span {
 				break
 			}
 		}
+		if blank(cells[:i]) { // a line of its own: the full stop belongs to it too
+			k := end
+			for k < len(cells) && isNeutral(cellText(cells[k])) {
+				k++
+			}
+			if blank(cells[k:]) {
+				end = k
+			}
+		}
 		out = append(out, span{i, end})
 		i = end
 	}
 	return out
 }
+
+func blank(cells []*uv.Cell) bool {
+	for _, c := range cells {
+		if cellText(c) != " " {
+			return false
+		}
+	}
+	return true
+}
+
+// isRTLPunct reports whether a cell holds the Arabic comma, semicolon or
+// question mark. They belong to the phrase before them.
+func isRTLPunct(s string) bool { return s == "،" || s == "؛" || s == "؟" }
 
 func isDigit(s string) bool   { return len(s) == 1 && s[0] >= '0' && s[0] <= '9' }
 func isNeutral(s string) bool { return len(s) == 1 && strings.Contains(".,:;-_/()[]!?'\"+*=%#&@|", s) }

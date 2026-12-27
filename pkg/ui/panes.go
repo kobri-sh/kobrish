@@ -39,6 +39,9 @@ func (u *UI) setPanes(v paneView, b, other *Browser) {
 	if u.active == nil {
 		return
 	}
+	if v.maximized() && !u.active.panes.maximized() {
+		u.active.panesWas = u.active.panes
+	}
 	u.active.panes = v
 	if v.hides(b.sess == nil) {
 		b, other = other, b
@@ -55,20 +58,35 @@ func (u *UI) setPanes(v paneView, b, other *Browser) {
 
 // paneButtons handles a pane's minimize and maximize buttons.
 func (u *UI) paneButtons(gtx C, b, other *Browser) {
-	maxV, minV := maxRemote, minRemote
+	minV := minRemote
 	if b.sess == nil {
-		maxV, minV = maxLocal, minLocal
+		minV = minLocal
 	}
-	if b.maxBtn.Clicked(gtx) {
-		v := maxV
-		if u.active != nil && u.active.panes == maxV {
-			v = bothPanes
-		}
-		u.setPanes(v, b, other)
+	if b.maxBtn.Clicked(gtx) || doubleClicked(gtx, &b.titleClick) {
+		u.toggleMax(b, other)
+		gtx.Execute(op.InvalidateCmd{}) // the terminal beside it was already decided on
 	}
 	if b.minBtn.Clicked(gtx) {
 		u.setPanes(minV, b, other)
 	}
+}
+
+// toggleMax gives the whole page to pane b, or brings back what was there.
+func (u *UI) toggleMax(b, other *Browser) {
+	if u.active == nil {
+		return
+	}
+	v := maxRemote
+	if b.sess == nil {
+		v = maxLocal
+	}
+	if u.active.panes == v {
+		v = u.active.panesWas
+		if v.hides(b.sess == nil) {
+			v = bothPanes
+		}
+	}
+	u.setPanes(v, b, other)
 }
 
 // paneStrip is a minimized pane: its icon and title, which bring it back.
