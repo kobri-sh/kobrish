@@ -327,11 +327,12 @@ func (d *Data) shared() *Data {
 	s := copyData(d)
 	s.Transfers = nil
 	s.Sync = nil
+	s.Open = nil
 	st := &s.Settings
 	st.DownloadDir, st.TermDock, st.FolderCounts = "", "", ""
 	st.DownloadAuto, st.OneClick, st.StatsOpen = false, false, false
 	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin = 0, 0, 0
-	st.FoldedCats = nil
+	st.FoldedCats, st.StartFresh = nil, false
 	return s
 }
 
@@ -359,7 +360,7 @@ func (d *Data) applyShared(m *Data) {
 	s := m.Settings
 	s.DownloadDir, s.TermDock, s.FolderCounts = keep.DownloadDir, keep.TermDock, keep.FolderCounts
 	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin
-	s.FoldedCats = keep.FoldedCats
+	s.FoldedCats, s.StartFresh = keep.FoldedCats, keep.StartFresh
 	s.DownloadAuto, s.OneClick, s.StatsOpen = keep.DownloadAuto, keep.OneClick, keep.StatsOpen
 	d.Settings = s
 	d.extra = m.extra

@@ -435,7 +435,7 @@ func (t *Terminal) barGeom(gtx layout.Context, pad int) (y, h, travel int) {
 
 // onScrollbar handles the mouse on the scrollbar.
 func (t *Terminal) onScrollbar(gtx layout.Context, e pointer.Event, pad int) bool {
-	if e.Source == pointer.Touch {
+	if e.Source == pointer.Touch || t.noBar {
 		return false
 	}
 	hist := t.historyLen()

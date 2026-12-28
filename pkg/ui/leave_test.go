@@ -67,6 +67,42 @@ func TestUnsavedEditorAsks(t *testing.T) {
 			if u.page != c.to || u.modal != nil {
 				t.Fatalf("after discarding: page %v, modal %T", u.page, u.modal)
 			}
+
+			// Enter saves, and it leaves once that is done.
+			e, frame = openEditor(t)
+			u = e.u
+			es := &u.editorScr
+			c.leave(e)
+			frame()
+			e.router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
+			frame()
+			if !pump(t, u, 5*time.Second, func() bool { frame(); return u.page == c.to && u.modal == nil }) {
+				t.Fatalf("after saving: page %v, modal %T", u.page, u.modal)
+			}
+			if b, err := os.ReadFile(es.e.Path); string(b) != "changed" {
+				t.Fatalf("saved %q, %v", b, err)
+			}
+
+			// Changed by someone else: No stays, and a later save doesn't leave.
+			e, frame = openEditor(t)
+			u = e.u
+			es = &u.editorScr
+			os.WriteFile(es.e.Path, []byte("theirs"), 0o644)
+			c.leave(e)
+			frame()
+			u.modal.(*Dialog).press(u, 2)
+			if !pump(t, u, 5*time.Second, func() bool { frame(); return u.modal != nil }) {
+				t.Fatal("replaced without asking")
+			}
+			u.modal.(*Dialog).press(u, 0)
+			es.saveThen(u, nil)
+			if !pump(t, u, 5*time.Second, func() bool { frame(); return u.modal != nil }) {
+				t.Fatal("replaced without asking")
+			}
+			u.modal.(*Dialog).press(u, 1)
+			if !pump(t, u, 5*time.Second, func() bool { frame(); return !es.dirty() }) || u.page != PageEditor {
+				t.Fatalf("page %v", u.page)
+			}
 		})
 	}
 }
@@ -102,6 +138,21 @@ func TestUnsavedServerAsks(t *testing.T) {
 		t.Fatalf("after discarding: page %v, modal %T, name %q", u.page, u.modal, now.Name)
 	}
 	u.editHost(host)
+	u.hostEdit.name.Editor.SetText("other")
+	u.hostEdit.addr.Editor.SetText("")
+	u.goBack()
+	u.modal.(*Dialog).press(u, 2) // not filled in: it stays
+	if u.page != PageHostEdit || u.modal != nil || u.hostEdit.addr.Err == "" {
+		t.Fatalf("a form without an address: page %v, modal %T", u.page, u.modal)
+	}
+	u.hostEdit.addr.Editor.SetText(host.Addr)
+	u.goBack()
+	u.modal.(*Dialog).press(u, 2)
+	if now, _ := u.data.Host("h1"); u.page != PageHome || u.modal != nil || now.Name != "other" {
+		t.Fatalf("after saving: page %v, modal %T, name %q", u.page, u.modal, now.Name)
+	}
+	host, _ = u.data.Host("h1")
+	u.editHost(host)
 	u.hostEdit.critical.Value = true
 	frame()
 	u.hostEdit.save.Click()
@@ -127,44 +178,6 @@ func TestDeleteHostLeavesItsForm(t *testing.T) {
 	}
 }
 
-// TestTopSearch: the search box finds servers from the home page and others,
-// files on the file pages, and is empty again on the next page.
-func TestTopSearch(t *testing.T) {
-	e, s, w, h := desktopEnv(t)
-	u := e.u
-	frame := func() { e.frame(w, h); e.frame(w, h) }
-	typeIn := func(text string) {
-		frame()
-		e.router.Source().Execute(key.FocusCmd{Tag: &u.shell.search.Editor})
-		frame()
-		e.router.Queue(key.EditEvent{Text: text})
-		frame()
-	}
-	all := len(s.Remote.view)
-	typeIn("zzz")
-	if len(s.Remote.view) != 0 {
-		t.Errorf("%d files match zzz", len(s.Remote.view))
-	}
-	u.navigateRoot(PageSettings)
-	frame()
-	if u.shell.search.Text() != "" || len(s.Remote.view) != all {
-		t.Error("the search goes on after leaving the page")
-	}
-	host, _ := u.data.Host("h1")
-	typeIn(host.Title())
-	if u.page != PageHome || u.home.tab != 1 {
-		t.Fatalf("no server search: page %v tab %d", u.page, u.home.tab)
-	}
-	if got := u.home.servers(u); len(got) == 0 || len(got) == len(u.data.Hosts) || got[0].ID != "h1" {
-		t.Errorf("servers found: %d of %d", len(got), len(u.data.Hosts))
-	}
-	e.router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
-	frame()
-	if u.shell.search.Text() != "" || u.page != PageHome {
-		t.Error("Esc doesn't clear the search")
-	}
-}
-
 // TestPickerCancelIsNoError: both file pickers report a cancelled choice
 // with an error that the app takes for what it is.
 func TestPickerCancelIsNoError(t *testing.T) {
@@ -178,5 +191,56 @@ func TestPickerCancelIsNoError(t *testing.T) {
 		if m == nil || !isCancel(errors.New(string(m[1]))) {
 			t.Errorf("%s: cancelling shows an error: %s", dir, m)
 		}
+	}
+}
+
+// TestTypingBehindQuestion: what is typed while a question is open goes
+// nowhere, and the text or the terminal has the keyboard again after it.
+func TestTypingBehindQuestion(t *testing.T) {
+	e, frame := openEditor(t)
+	u := e.u
+	es := &u.editorScr
+	e.router.Source().Execute(key.FocusCmd{Tag: &es.ed})
+	frame()
+	typeIt := func(s string) {
+		e.router.Queue(key.EditEvent{Range: key.Range{}, Text: s})
+		frame()
+	}
+	typeIt("a")
+	if es.ed.Text() != "achanged" {
+		t.Fatalf("before: %q", es.ed.Text())
+	}
+	u.goBack()
+	frame()
+	typeIt("b")
+	u.modal.(*Dialog).press(u, 0)
+	frame()
+	frame()
+	if es.ed.Text() != "achanged" {
+		t.Fatalf("typed behind the question: %q", es.ed.Text())
+	}
+	typeIt("c")
+	if es.ed.Text() != "cachanged" {
+		t.Fatalf("after: %q", es.ed.Text())
+	}
+	u.goBack()
+	u.modal.(*Dialog).press(u, 1)
+	frame()
+
+	u.active.showShell("")
+	if !pump(t, u, 5*time.Second, func() bool { frame(); term := u.frontTerm(); return term != nil && term.Focused() }) {
+		t.Fatal("the terminal has no keyboard")
+	}
+	u.confirm("t", "m", "ok", false, func() {})
+	frame()
+	frame()
+	if u.frontTerm().Focused() {
+		t.Fatal("the terminal takes what is typed behind a question")
+	}
+	u.modal.(*Dialog).press(u, 0)
+	frame()
+	frame()
+	if !u.frontTerm().Focused() {
+		t.Fatal("the terminal didn't get the keyboard back")
 	}
 }

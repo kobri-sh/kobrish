@@ -25,6 +25,8 @@ import (
 )
 
 type filesScreen struct {
+	connect *switcher // while no server is open (desktop)
+
 	pageH int // of this frame
 
 	// Set while underStats draws the page (desktop): what is above it.
@@ -36,6 +38,7 @@ type filesScreen struct {
 	searchBtn  widget.Clickable
 	sortBtn    widget.Clickable
 	sessBtn    widget.Clickable
+	closeBtn   widget.Clickable
 	fab        widget.Clickable
 	termPill   widget.Clickable
 	panes      [2]widget.Clickable // Server, Local
@@ -63,6 +66,14 @@ func (u *UI) copyText(gtx C, s string) {
 	u.toastMsg(i18n.T("toast.copied"))
 }
 
+// serverTabs are the open servers, unless it is only the one in the title.
+func (f *filesScreen) serverTabs(gtx C, u *UI) D {
+	if len(u.sessions) < 2 {
+		return D{}
+	}
+	return u.serverStrip(gtx, false)
+}
+
 func (f *filesScreen) Layout(gtx C, u *UI) D {
 	if f.shared {
 		return f.layoutPage(gtx, u)
@@ -74,13 +85,20 @@ func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 	f.pageH = gtx.Constraints.Max.Y
 	s := u.active
 	if f.pickHost.Clicked(gtx) {
-		u.pickHost(i18n.T("files.connectto"), func(h storeHost) { u.connect(h, nil) })
+		u.openConnect(nil)
 	}
 	if f.retry.Clicked(gtx) && s != nil {
 		s.reopen()
 	}
 	if f.edit.Clicked(gtx) {
 		u.editSession(s)
+	}
+	if f.closeBtn.Clicked(gtx) && s != nil {
+		u.askClose(s)
+		s = u.active
+	}
+	if s != nil {
+		f.connect = nil // empty the next time
 	}
 	if s == nil || s.Remote == nil {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -90,7 +108,7 @@ func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 				}
 				return u.appBar(gtx, &f.bar, false, i18n.T("nav.files"), "")
 			}),
-			rigid(u.serverStrip),
+			rigid(func(gtx C) D { return f.serverTabs(gtx, u) }),
 			flexed(1, func(gtx C) D { return u.filesPlaceholder(gtx, f, s) }),
 		)
 	}
@@ -179,9 +197,6 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 	if f.sortBtn.Clicked(gtx) {
 		u.sortMenu(b)
 	}
-	if f.sessBtn.Clicked(gtx) {
-		u.sessionMenu()
-	}
 	if f.fab.Clicked(gtx) {
 		u.createMenu(b)
 	}
@@ -192,6 +207,9 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 	// Between the app bar and the files; on its side a phone has no room to
 	// keep it there, so it scrolls away with them.
 	low := u.size.Y < gtx.Dp(480) && u.size.X > u.size.Y
+	if f.sessBtn.Clicked(gtx) {
+		u.sessionMenu(!low)
+	}
 	panes := func(gtx C) D {
 		return th.Inset(0, 16, 8, 16).Layout(gtx, func(gtx C) D {
 			sel := 0
@@ -222,7 +240,7 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 					if low {
 						return D{}
 					}
-					return u.serverStrip(gtx)
+					return f.serverTabs(gtx, u)
 				}),
 				rigid(func(gtx C) D {
 					if !f.searching || f.search == nil {
@@ -272,6 +290,8 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 func (u *UI) filesPlaceholder(gtx C, f *filesScreen, s *Session) D {
 	th := u.th
 	switch {
+	case s == nil && len(u.data.Hosts) > 0 && u.class == expanded:
+		return u.connectPage(gtx, &f.connect, nil)
 	case s == nil:
 		return emptyState(gtx, th, icFolderOpen, i18n.T("files.noconn"), i18n.T("files.noconnhint"), &f.pickHost, i18n.T("files.connectto"))
 	case s.State == sConnecting || (s.State == sConnected && s.Remote == nil):
@@ -298,6 +318,7 @@ func (u *UI) filesPlaceholder(gtx C, f *filesScreen, s *Session) D {
 		if u.canEdit(s) {
 			more = append(more, func(gtx C) D { return button(gtx, th, &f.edit, btnOutline, icEdit, i18n.T("action.edit")) })
 		}
+		more = append(more, func(gtx C) D { return button(gtx, th, &f.closeBtn, btnOutline, icClose, i18n.T("action.close")) })
 		return emptyStateBtn(gtx, th, icError, i18n.F("conn.failed.title", s.Host.Title()), msg, &f.retry, icRefresh, i18n.T("action.retry"), more...)
 	}
 }
@@ -496,7 +517,7 @@ func (u *UI) fileRow(gtx C, b *Browser, e sftpx.Entry) D {
 				return th.Row(gtx, layout.Middle,
 					rigid(func(gtx C) D { return checkbox(gtx, th, &r.check, sel) }),
 					spacerW(6),
-					rigid(func(gtx C) D { return fileIcon(gtx, th, e.Kind, 42) }),
+					rigid(func(gtx C) D { return entryIcon(gtx, th, e, 42) }),
 					spacerW(12),
 					flexed(1, func(gtx C) D {
 						return th.Col(gtx,
@@ -643,7 +664,7 @@ func (u *UI) handleRow(gtx C, b *Browser, e sftpx.Entry, r *rowW) {
 const doubleClick = 400 * time.Millisecond
 
 func isEditable(e sftpx.Entry) bool {
-	if e.IsDir || e.Size > 2<<20 {
+	if e.IsDir || e.Broken || e.Size > 2<<20 {
 		return false
 	}
 	switch e.Kind {
@@ -659,7 +680,7 @@ func (u *UI) entryMenu(b *Browser, e sftpx.Entry) {
 	if b.hasModes() {
 		sub += " • " + i18n.LTRMark + permString(e.Mode, e.IsDir) + i18n.LTRMark
 	}
-	m := &Menu{Title: e.Name, Subtitle: sub, Lead: kindIcon{u.th, e.Kind}}
+	m := &Menu{Title: e.Name, Subtitle: sub, Lead: kindIcon{u.th, e}}
 	add := func(ic Icon, label string, danger bool, f func()) {
 		m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Danger: danger, Action: f})
 	}
@@ -706,16 +727,7 @@ func (u *UI) entryMenu(b *Browser, e sftpx.Entry) {
 	}
 	add(icLink, i18n.T("files.copypath"), false, func() { u.pendingCopy = e.Path })
 	if e.IsDir && b.sess != nil {
-		label := i18n.T("files.addfav")
-		if u.data.IsBookmarked(b.sess.Host.ID, e.Path) {
-			label = i18n.T("files.removefav")
-		}
-		add(icStarBorder, label, false, func() {
-			if u.data.ToggleBookmark(b.sess.Host.ID, e.Path, e.Name) {
-				u.toastMsg(i18n.F("fav.added", e.Name))
-			}
-			u.save()
-		})
+		m.Items = append(m.Items, u.saveFolderItem(b, e.Path))
 	}
 	add(icInfo, i18n.T("files.props"), false, func() { u.showProperties(b, e) })
 	if keys("Alt+Enter"); onMac {
@@ -749,10 +761,10 @@ func (b *Browser) hasModes() bool { return b.sess != nil || !b.u.mobile() }
 
 type kindIcon struct {
 	th *Theme
-	k  sftpx.Kind
+	e  sftpx.Entry
 }
 
-func (k kindIcon) Layout(gtx C, _ color.NRGBA) D { return fileIcon(gtx, k.th, k.k, 40) }
+func (k kindIcon) Layout(gtx C, _ color.NRGBA) D { return entryIcon(gtx, k.th, k.e, 40) }
 
 func (u *UI) confirmDelete(b *Browser, es []sftpx.Entry) {
 	critical := b.sess != nil && u.critical(b.sess)

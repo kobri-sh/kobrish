@@ -156,14 +156,18 @@ type repeatState struct {
 }
 
 type window struct {
-	w          *callbacks
-	disp       *wlDisplay
-	surf       *C.struct_wl_surface
-	wmSurf     *C.struct_xdg_surface
-	topLvl     *C.struct_xdg_toplevel
-	decor      *C.struct_zxdg_toplevel_decoration_v1
-	ppdp, ppsp float32
-	scroll     struct {
+	w      *callbacks
+	disp   *wlDisplay
+	surf   *C.struct_wl_surface
+	wmSurf *C.struct_xdg_surface
+	topLvl *C.struct_xdg_toplevel
+	decor  *C.struct_zxdg_toplevel_decoration_v1
+	// kobrish: the title bar the app draws.
+	title       titleGesture
+	titleSerial C.uint32_t
+	titleDown   bool
+	ppdp, ppsp  float32
+	scroll      struct {
 		time  time.Duration
 		steps image.Point
 		dist  f32.Point
@@ -589,19 +593,22 @@ func gio_onToplevelConfigure(data unsafe.Pointer, topLvl *C.struct_xdg_toplevel,
 		w.updateOpaqueRegion()
 	}
 	// kobrish: the compositor maximizes too, with its shortcuts and by dragging.
-	if w.config.Mode != Windowed && w.config.Mode != Maximized {
-		return
-	}
-	mode := Windowed
+	mode, active := Windowed, false
 	for _, s := range unsafe.Slice((*C.uint32_t)(states.data), int(states.size)/4) {
-		if s == C.XDG_TOPLEVEL_STATE_MAXIMIZED {
+		switch s {
+		case C.XDG_TOPLEVEL_STATE_MAXIMIZED:
 			mode = Maximized
+		case C.XDG_TOPLEVEL_STATE_ACTIVATED:
+			active = true // so it isn't minimized any more
 		}
+	}
+	if w.config.Mode == Fullscreen || w.config.Mode == Minimized && !active {
+		return
 	}
 	if mode == w.config.Mode {
 		return
 	}
-	if mode == Maximized {
+	if mode == Maximized && w.config.Mode == Windowed {
 		w.wsize = w.config.Size
 	} else if width == 0 && height == 0 && w.wsize != (image.Point{}) && w.scale > 0 {
 		w.size = w.wsize.Div(w.scale)
@@ -958,14 +965,25 @@ func gio_onPointerButton(data unsafe.Pointer, p *C.struct_wl_pointer, serial, t,
 			w.resize(serial, edge)
 			return
 		}
+		// kobrish: a double click maximizes, and a maximized window can be dragged too.
 		act, ok := w.w.ActionAt(w.lastPos)
-		if ok && w.config.Mode == Windowed {
-			switch act {
-			case system.ActionMove:
-				w.move(serial)
-				return
+		if ok && act == system.ActionMove && w.config.Mode != Fullscreen {
+			if w.title.press(w.lastPos.Round(), time.Duration(t)*time.Millisecond, 4*w.scale) {
+				if w.config.Mode == Maximized {
+					w.Configure([]Option{Windowed.Option()})
+				} else {
+					w.Configure([]Option{Maximized.Option()})
+				}
 			}
+			w.titleSerial = serial
+			w.titleDown = true
+			return
 		}
+		w.title.last = 0
+	}
+	if state == 0 && btn == pointer.ButtonPrimary && w.titleDown {
+		w.titleDown, w.title.held, w.inCompositor = false, false, false
+		return
 	}
 	var kind pointer.Kind
 	switch state {
@@ -1107,6 +1125,17 @@ func (w *window) Configure(options []Option) {
 	cnf := w.config
 	cnf.apply(cfg, options)
 	w.config.decoHeight = cnf.decoHeight
+	// kobrish: tell who draws the title bar, when the options say so.
+	on, off := Config{Decorated: true}, Config{}
+	on.apply(cfg, options)
+	off.apply(cfg, options)
+	if w.decor != nil && on.Decorated == off.Decorated {
+		mode := C.uint32_t(C.ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE)
+		if on.Decorated {
+			mode = C.ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE
+		}
+		C.zxdg_toplevel_decoration_v1_set_mode(w.decor, mode)
+	}
 
 	switch cnf.Mode {
 	case Fullscreen:
@@ -1885,6 +1914,13 @@ func (w *window) onPointerMotion(x, y C.wl_fixed_t, t C.uint32_t) {
 	w.lastPos = f32.Point{
 		X: fromFixed(x) * float32(w.scale),
 		Y: fromFixed(y) * float32(w.scale),
+	}
+	if w.title.held { // kobrish
+		if w.title.dragged(w.lastPos.Round(), 4*w.scale) {
+			w.title.held, w.titleDown = false, false
+			w.move(w.titleSerial)
+		}
+		return
 	}
 	w.ProcessEvent(pointer.Event{
 		Kind:      pointer.Move,

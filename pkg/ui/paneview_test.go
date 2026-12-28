@@ -59,26 +59,20 @@ func TestPaneView(t *testing.T) {
 	}
 }
 
-// TestFavoriteWhileConnected: the star on the session card and the server
-// menu change the saved server.
+// TestFavoriteWhileConnected: the menu of an open server changes the saved one.
 func TestFavoriteWhileConnected(t *testing.T) {
 	e, s, w, h := desktopEnv(t)
 	u := e.u
 	fav := func() bool { h, _ := u.data.Host(s.Host.ID); return h.Favorite }
-	was := fav()
-	u.navigateRoot(PageHome)
-	e.frame(w, h)
-	s.favBtn.Click()
-	e.frame(w, h)
-	e.frame(w, h)
-	if fav() == was {
-		t.Fatal("the star did nothing")
-	}
-	u.sessionMenu()
-	m := u.modal.(*Menu)
-	m.Items[len(m.Items)-2].Action()
-	if fav() != was {
-		t.Fatal("the menu did nothing")
+	for range 2 {
+		was := fav()
+		h, _ := u.data.Host(s.Host.ID)
+		u.hostMenu(h)
+		_, label := favItem(was)
+		item(t, u, label)()
+		if fav() == was {
+			t.Fatal("the menu did nothing")
+		}
 	}
 	u.data.DeleteHost(s.Host.ID) // in another window, say
 	u.setFavorite(s.Host.ID, true)

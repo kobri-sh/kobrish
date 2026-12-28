@@ -44,6 +44,45 @@ func kindStyle(th *Theme, k sftpx.Kind) (color.NRGBA, Icon) {
 }
 
 // fileIcon draws a folder or a colored document with a folded corner.
+// entryIcon is fileIcon with a mark on links.
+func entryIcon(gtx C, th *Theme, e sftpx.Entry, size unit.Dp) D {
+	if !e.IsLink {
+		return fileIcon(gtx, th, e.Kind, size)
+	}
+	if e.Broken {
+		o := paint.PushOpacity(gtx.Ops, 0.4)
+		fileIcon(gtx, th, e.Kind, size)
+		o.Pop()
+	} else {
+		fileIcon(gtx, th, e.Kind, size)
+	}
+	s := gtx.Dp(size)
+	d := max(s*46/100, gtx.Dp(13))
+	at := image.Pt(0, s-d)
+	if th.RTL {
+		at.X = s - d
+	}
+	r := image.Rectangle{Min: at, Max: at.Add(image.Pt(d, d))}
+	fillRRect(gtx, r, d/2, th.P.Border)
+	fillRRect(gtx, r.Inset(max(1, gtx.Dp(1))), d/2, th.P.Surface)
+	pad := d / 6
+	var ic Icon = icShortcut
+	c := th.P.Text
+	if e.Broken {
+		ic, c, pad = icError, th.P.Danger, 0
+	}
+	igtx := gtx
+	igtx.Constraints = layout.Exact(image.Pt(d-2*pad, d-2*pad))
+	off := opOffset(igtx, at.Add(image.Pt(pad, pad)))
+	if e.Broken {
+		ic.Layout(igtx, c)
+	} else {
+		th.Mirror(igtx, func(gtx C) D { return ic.Layout(gtx, c) })
+	}
+	off.Pop()
+	return D{Size: image.Pt(s, s)}
+}
+
 func fileIcon(gtx C, th *Theme, k sftpx.Kind, size unit.Dp) D {
 	s := gtx.Dp(size)
 	if k == sftpx.KindFolder {

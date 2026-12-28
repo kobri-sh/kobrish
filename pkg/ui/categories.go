@@ -13,7 +13,7 @@ import (
 	"github.com/kobri-sh/kobrish/pkg/store"
 )
 
-// Categories group the saved servers on the Servers and Favorites pages.
+// Categories group the saved servers on the home page.
 // They are part of Pro on phones (decided 2026-12-22), seeing them too: a
 // phone without Pro shows the plain list, and keeps the categories that sync
 // brought for when Pro is unlocked.
@@ -264,8 +264,6 @@ func (u *UI) categoryMenu(c store.Category, groups []catGroup) {
 			u.save()
 		})
 	}})
-	// Up and down go past the next one on the page: Favorites leaves out
-	// categories without a favorite.
 	list := u.data.SortedCategories()
 	place := func(id string) int { return slices.IndexFunc(list, func(x store.Category) bool { return x.ID == id }) }
 	at := slices.IndexFunc(groups, func(g catGroup) bool { return g.ID == c.ID })

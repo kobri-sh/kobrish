@@ -71,9 +71,9 @@ func TestPhoneTerminals(t *testing.T) {
 // TestPhoneLocal: the switch above the files shows the device's own, which can
 // be copied both ways; without access there is a way to ask for it.
 func TestPhoneLocal(t *testing.T) {
-	e, s, w, h := phoneEnv(t)
-	u := e.u
-	u.plat.Mobile = true
+	e, s, _, _ := deviceEnv(t, true)
+	u, w, h := e.u, int(400*e.scale), int(800*e.scale)
+	e.settle(w, h, 200*time.Millisecond, nil)
 	from, to := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(from, "mine.txt"), []byte("x"), 0o644)
 	u.local.open(from)
@@ -161,9 +161,6 @@ func TestEditUnreachable(t *testing.T) {
 		e.out = out
 		e.shoot("failed-home", 400, 800)
 	}
-	s.editBtn.Click()
-	e.frame(w, h)
-	fail()
 	u.termScr.edit.Click()
 	u.navigate(PageTerminal)
 	e.frame(w, h)
@@ -378,7 +375,7 @@ func TestRailShowsPage(t *testing.T) {
 	e, _, _, _ := phoneEnv(t)
 	u := e.u
 	w, h := int(860*e.scale), int(380*e.scale)
-	for _, pg := range []Page{PageFavorites, PageHome, PageTunnels, PageKeys} {
+	for _, pg := range []Page{PageTransfers, PageHome, PageTunnels, PageKeys} {
 		u.navigateRoot(pg)
 		e.settle(w, h, 200*time.Millisecond, nil)
 		idx := -1

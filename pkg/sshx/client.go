@@ -49,9 +49,9 @@ type Config struct {
 	Password string
 	Signer   ssh.Signer
 	UseAgent bool
-	// AskPassword, when set and Password is empty, is called (off the UI
-	// goroutine) once the server's key was accepted. again: the last one was
-	// wrong. It blocks until the user answers.
+	// AskPassword, when set, is called (off the UI goroutine) once the server's
+	// key was accepted, if Password is empty or refused. again: the last one it
+	// gave was wrong. It blocks until the user answers.
 	AskPassword func(again bool) (pw string, ok bool)
 
 	KnownHosts KnownHosts
@@ -145,7 +145,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 			}
 		}
 	}
-	if cfg.Password != "" {
+	if cfg.Password != "" && cfg.AskPassword == nil {
 		pw := cfg.Password
 		authMethods = append(authMethods,
 			ssh.Password(pw),
@@ -165,9 +165,16 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	}
 	asking := func(bool) {} // set once the handshake is on
 	noPassword := false
-	if cfg.Password == "" && cfg.AskPassword != nil {
-		asked := 0
+	if cfg.AskPassword != nil {
+		asked, saved, tries := 0, cfg.Password, passwordTries
+		if saved != "" {
+			tries++
+		}
 		ask := func() (string, error) {
+			if pw := saved; pw != "" {
+				saved = ""
+				return pw, nil
+			}
 			if noPassword || asked == passwordTries {
 				return "", ErrNoPassword
 			}
@@ -182,7 +189,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 			return pw, nil
 		}
 		authMethods = append(authMethods,
-			ssh.RetryableAuthMethod(ssh.PasswordCallback(ask), passwordTries),
+			ssh.RetryableAuthMethod(ssh.PasswordCallback(ask), tries),
 			ssh.RetryableAuthMethod(ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
 				answers := make([]string, len(questions))
 				if len(questions) == 0 {
@@ -193,7 +200,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 					answers[i] = pw
 				}
 				return answers, err
-			}), passwordTries))
+			}), tries))
 		if authBy == "" {
 			authBy = "password"
 		}

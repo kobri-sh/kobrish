@@ -29,6 +29,9 @@ A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, us
   a box.
 - `app/os_x11.go` (`updateMode`), `app/os_wayland.go` (`gio_onToplevelConfigure`): `Config.Mode` says `Maximized` also when the
   user maximized the window. Before, only what the app had asked for was known.
+- `app/title.go`, `app/title_x11.go` (with a test), `app/os_x11.go`, `app/os_wayland.go`: `app.Decorated(false)` works on X11, and on
+  Wayland where the system would draw a title bar (KDE). The app's `ActionMove` area moves the window, two clicks there maximize
+  it, and on X11 the edges resize it. A window that was minimized can be maximized again.
 - `widget/editor.go` (`Version`, `VisibleRows`): for the line numbers and the search of the built-in editor.
 
 To update Gio: copy the new version here, reapply these changes and drop the ones fixed upstream.

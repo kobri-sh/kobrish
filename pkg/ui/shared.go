@@ -25,6 +25,7 @@ func (u *UI) startStoreWatcher() {
 	stop := make(chan struct{})
 	u.stopStore = stop
 	last := store.Stamp(u.plat.DataDir)
+	dir := u.plat.DataDir
 	go func() {
 		t := time.NewTicker(storeCheckEvery)
 		defer t.Stop()
@@ -33,7 +34,7 @@ func (u *UI) startStoreWatcher() {
 			case <-stop:
 				return
 			case <-t.C:
-				if s := store.Stamp(u.plat.DataDir); s != last {
+				if s := store.Stamp(dir); s != last {
 					last = s
 					u.post(u.syncStore)
 				}
@@ -140,6 +141,7 @@ func (u *UI) browsers() []*Browser {
 // forgetVault disconnects everything and goes back to the first-run screen,
 // after the vault was deleted here or in another window.
 func (u *UI) forgetVault() {
+	u.resume.release()
 	u.disconnectAll()
 	if u.vault != nil {
 		u.vault.Close()
@@ -164,6 +166,7 @@ func (u *UI) confirmReset() {
 // vault, preferences and the copies of server files open in other apps.
 // Downloaded files stay.
 func (u *UI) resetApp() {
+	u.resume.release() // Windows can't delete a file that is open
 	if err := store.Remove(u.plat.DataDir); err != nil {
 		u.toastErr(errText(err))
 		return

@@ -365,7 +365,6 @@ func TestNewScreens(t *testing.T) {
 			u.hostEdit.list.Position.BeforeEnd = false
 			e.shoot(tag+"form", w, h)
 			u.navigateRoot(PageHome)
-			u.home.tab = 1
 			e.shoot(tag+"servers", w, h)
 		}
 	}

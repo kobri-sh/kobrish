@@ -19,7 +19,7 @@ This guide covers the computer and the phone versions. Where they differ, it say
 5. [Terminal](#5-terminal)
 6. [SSH keys](#6-ssh-keys)
 7. [Tunnels](#7-tunnels)
-8. [Favorites and transfers](#8-favorites-and-transfers)
+8. [Transfers](#8-transfers)
 9. [Settings](#9-settings)
 10. [Sync between devices](#10-sync-between-devices)
 11. [Keyboard shortcuts](#11-keyboard-shortcuts)
@@ -54,7 +54,7 @@ again, so don't forget it.
 
 ## 2. Add a server
 
-Press **Add server** (the "+" button on the home page). Fill in:
+Press **Add Server** (in the bar at the side on a computer, the "+" button of the home page on a phone). Fill in:
 
 | Field | What to enter |
 |---|---|
@@ -65,7 +65,8 @@ Press **Add server** (the "+" button on the home page). Fill in:
 | Authentication | **Password**, **Key** or **SSH agent** (see below). |
 | Start folder (optional) | The folder to open first. Empty means your home folder. |
 
-- **Password**: type it, or leave it empty to be asked each time you connect.
+- **Password**: type it, or leave it empty to be asked each time you connect. If the server refuses the saved password,
+  KobriSH asks for the right one at once and can save it. The old one is replaced only after the new one has worked.
 - **Key**: choose one of your saved keys, or make or import one ([SSH keys](#6-ssh-keys)).
 - **SSH agent** (computers): uses the keys of the SSH agent already running on your computer.
 
@@ -97,8 +98,9 @@ example after the server was reinstalled.
 
 ## 3. The home page
 
-The home page lists your **Servers**, the **Active Sessions** and the **Recent SFTP Transfers**. Type in
-**Search servers** to find one quickly.
+The home page lists your servers, by category and with the pinned ones first. The magnifier at the top finds one quickly.
+
+On a phone the open servers are in a row above them: tap one to go to it. Transfers are in the ☰ menu.
 
 ![The home page with a connected server](guide/en-05-home.png)
 
@@ -106,7 +108,7 @@ Each server card has a menu (⋮, or a right-click on a computer) with:
 
 - **Browse files** and **Open terminal**
 - **Edit**, **Duplicate** (a copy to change, handy for similar servers) and **Delete**
-- **Add to favorites**
+- **Pin to top**: the server comes before the others and gets a star
 - **Move to category**: puts the server in a group, moves it to another, or back to **General**
 - **Select**: starts a selection with this server
 
@@ -114,19 +116,19 @@ A dot beside a server's name shows its connection: green is connected.
 
 ### Several servers at once
 
-On the **Servers** tab and in **Favorites**, hold a server to select it, then tap the others. On a computer, Ctrl+click
+On the home page, hold a server to select it, then tap the others. On a computer, Ctrl+click
 adds one server and Shift+click everything up to it. Then you can:
 
 - **Connect** or **Disconnect** all of them. Connecting opens no terminals. On phones without Pro, up to 5 servers are
   connected at once
 - **Delete** them. KobriSH shows their names and asks first. If you use sync, your other devices delete them too
-- from the menu, add them to your favorites, remove them, or move them to a category
+- from the menu, pin them to the top, unpin them, or move them to a category
 
 **Select All** takes every server on the page, also in categories whose servers are hidden. Back, or Esc on a computer, ends the selection.
 
 ### Categories
 
-On the **Servers** tab, **New category** makes a group with any name you like: clients, work, home. Put a server in
+On the home page, **New category** makes a group with any name you like: clients, work, home. Put a server in
 one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to hide or show its servers, or **Hide all servers** above the list for all of them;
 KobriSH remembers it on each device. Deleting a category never deletes its servers.
 
@@ -137,9 +139,9 @@ A category's menu has:
 - **Add servers**: moves several servers into it at once
 - **Rename**, **Move up**, **Move down** and **Delete**
 
-**Favorites** shows the same groups with the same menu, and sync carries them to your other devices. On phones, categories are part of [KobriSH Pro](#on-phones-kobrish-pro).
+Sync carries the categories to your other devices. On phones, categories are part of [KobriSH Pro](#on-phones-kobrish-pro).
 
-![The Servers tab with two categories](guide/en-05b-categories.png)
+![The home page with two categories](guide/en-05b-categories.png)
 
 ### The state of a server
 
@@ -153,15 +155,23 @@ change the address, user or login of a connected server, KobriSH asks whether to
 
 ### Switching between servers
 
-With two servers open or more, each has a tab at the top of the window (on phones, a row above the files). Click a tab to
+Each open server has a tab at the very top of the window, as in a browser (on phones, a row at the top of the home page, and of the files and the terminal from two servers on). Its **×** disconnects; on a phone it is on the open tab and on servers that are not connected. Click a tab to
 go to that server: its folder and terminals are as you left them. An important server's tab is red.
 
 - **×** disconnects. KobriSH asks first if files are being copied or something is running in a terminal there.
+- Drag a tab to put it in another place. The order stays when KobriSH starts again.
 - A right-click on a tab (or a click on the one shown) opens its menu, with **Services** and **Pin its tab**.
 - When there are more servers than fit, the ones you used last keep their tabs. **All servers** lists the rest: type
   part of a name, address or category, and press Enter. Servers that lost their connection come first, with **Reconnect all**.
-- Ctrl+Tab goes back to the server you used before. Ctrl+Shift+K opens the list. On a phone's terminal page, tap the server's
-  name.
+- Ctrl+Tab goes back to the server you used before. On a phone's terminal page the row makes room for
+  the keyboard; tap the server's name then.
+
+**Search:** the magnifier at the top (Ctrl+Shift+K) finds open servers, saved servers and saved folders. Type a part of the
+name or address and press Enter to go there. **+** beside the tabs, and the Files page while no server is open, have the same
+list; **Add server** in it saves a new one.
+
+On Windows and Linux, drag the empty part of the bar to move the window; a double-click maximizes it. If you prefer the title
+bar of your system, turn on **System title bar** in the settings, under Appearance.
 
 ![The tabs of the open servers, and the list with its search](guide/en-10b-servers.png)
 
@@ -177,10 +187,11 @@ KobriSH warns you before stopping a service your own connection may depend on, s
 
 **Moving around**
 
-- **Computer:** the bar at the side leads to Home, Terminals, SFTP Browser, Key Manager, Tunnels, Favorites
-  and Settings.
-- **Phone:** the bar at the bottom leads to Connections, Files, Terminals and Settings. Keys, Tunnels,
-  Favorites and Transfers are tiles on the home page.
+- **Computer:** the bar at the side leads to Home, Files, Key Manager, Tunnels, Transfers,
+  Add Server and Settings. For more room, turn on **Hide the side bar** in the settings, or press Ctrl+Shift+B:
+  it then comes out when the pointer touches the edge of the window.
+- **Phone:** the bar at the bottom leads to Connections, Files, Terminals and Settings. Keys, Tunnels
+  and Transfers are tiles on the home page, and in the ☰ menu.
 
 ## 4. Files
 
@@ -193,7 +204,8 @@ KobriSH warns you before stopping a service your own connection may depend on, s
 - **Phone:** a **Server / Local** switch at the top chooses which files are shown. On Android, the first time
   you open the local files, press **Allow access** and turn on access to all files.
 
-The pane you used last has a green border. The search box and Ctrl+L act on that pane.
+The pane you used last has a green border. Ctrl+F (or the magnifier in the pane) finds files in its
+folder by name, and Ctrl+L lets you type a path.
 
 ![A server's files, with its state at the top and a terminal beside them](guide/en-06-files.png)
 
@@ -211,12 +223,15 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
   mouse work too, and on Android the phone's Back.
 - **Type a path:** click the empty part of the path bar, the pencil, or press Ctrl+L. Type the path and press
   Enter.
+- **Saved folders:** the bookmark beside the path lists the folders you saved on this server; click one to go there.
+  **Save this folder** adds the open one, and **Remove from saved folders** takes it out. Both are also in the ⋮ menu of a
+  folder. The search at the top finds the saved folders of all servers. On phones they are part of [KobriSH Pro](#on-phones-kobrish-pro).
 - **Search in this folder**, **Sort by** name, size, type or date, and **Show hidden files** are in the
   toolbar and its menu.
 
 ### Working with files
 
-- **New file or folder**: the "+" button.
+- **New file or folder**: the "+" button on a phone, the menu (⋮) above the files on a computer.
 - **Select** files with the check box beside each one, or by holding a file. On a computer a click
   selects one file, Ctrl+click adds one or takes it out, and Shift+click selects everything up to it. The bar then shows how many are selected, with **Download** (or **Upload** for local files),
   **Rename** and **Delete**. On phones **Copy** and **Cut** are there too.
@@ -225,8 +240,9 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
   it or skip it. Files that were cut are deleted from their old place only once they are copied.
 - **Files made in the terminal** show up in the list when the command ends (with bash 5.1 or newer, or zsh, on the server). Otherwise press **Refresh** or F5.
 - **Drag** files from one pane into the other to copy them there (computers).
+- A small arrow on an icon marks a link to another file or folder, and a red mark a link to something that isn't there.
 - A file's menu also has **Properties** and **Permissions** (change who can read, write and run it), **Copy path**,
-  **Add to favorites** and **Open terminal here**.
+  **Save this folder** and **Open terminal here**.
 - **Upload:** select files in the local pane and press **Upload**, or press **Upload from device** (the
   paperclip) in the server pane and pick one or more files.
 - **Download:** KobriSH asks where to save, and suggests the folder used last. To always save in the same folder, tick
@@ -239,7 +255,7 @@ The pane you used last has a green border. The search box and Ctrl+L act on that
 ### Editing and opening files
 
 - **Edit** opens a text file in the built-in editor. Files over 2 MB and files that aren't text can't be
-  edited there. If you leave with unsaved changes, KobriSH asks first. On a keyboard, Tab indents the line or the
+  edited there. If you leave with unsaved changes, KobriSH offers to save them (Enter saves). On a keyboard, Tab indents the line or the
   selected lines. The lines are numbered. Search with Ctrl+F or the magnifier: Enter goes to the next match, Shift+Enter
   to the previous one.
 - **Computer:** a double-click opens text files, such as settings, in the built-in editor, and other files and large text
@@ -287,6 +303,18 @@ as wide as the files. Drag its edge to change its size, and double-click the edg
 - A tab closes by itself when you type `exit`. If the connection drops, the tab stays and comes back with
   the connection.
 
+### Split a tab (computer)
+
+A tab can show several terminals side by side and above each other, all on the same connection:
+
+- Right-click the terminal and choose **Split Right** (Ctrl+Shift+E) or **Split Down** (Ctrl+Shift+O). The new part
+  starts in the same folder.
+- Click a part, or press Alt with an arrow key, to type in it. A green line above it shows which one has the keyboard.
+- Drag the edge between two parts to change their sizes; double-click it for equal halves.
+- **Close This Part** (Ctrl+Shift+W), or `exit`, closes one part. The × of the tab closes all of them.
+
+The parts come back after a lost connection, and when KobriSH starts again.
+
 ### Copy, paste and the menu
 
 The terminal works like GNOME Terminal:
@@ -321,11 +349,12 @@ A key lets you sign in without typing a password. Open **Key Manager** (on phone
 - **Generate key**: pick a name and a type. **Ed25519 (recommended)** suits almost every server.
   **Post-quantum** keys stay safe from future quantum computers too, but the server needs OpenSSH 10.6 or newer.
 - **Import key**: paste a private key, **Load from file**, or on a computer pick one of the **Keys found in
-  ~/.ssh**. Enter the passphrase if the key has one. A key you already saved isn't added twice.
+  ~/.ssh**. The key itself isn't shown, only its type and fingerprint. Enter the passphrase if it asks for one. A key you already saved isn't added twice.
 
 Each key's menu has:
 
-- **Install on server**: adds the key to a server's allowed keys, so you can use it to sign in there.
+- **Install on server**: adds the key to a server's allowed keys, so you can use it to sign in there. KobriSH then
+  tries the key and offers to use it for that server from now on. The saved password stays.
 - **Copy public key**: to paste into a hosting panel or send to a server's administrator.
 - **Copy private key**: anyone who has it can sign in to your servers, so only paste it somewhere safe.
 - **Delete**: servers that used the key will need another one.
@@ -354,13 +383,9 @@ Fill in **Via server**, the **Listen port** (and **Listen address** if needed), 
 
 ![Tunnels](guide/en-13-tunnels.png)
 
-## 8. Favorites and transfers
+## 8. Transfers
 
-- **Favorites:** star servers and folders to find them quickly on the **Favorites** page. A folder favorite
-  takes you straight to that folder.
-- **Transfers:** the history of your uploads and downloads. **Clear history** empties it.
-
-![Favorites](guide/en-14-favorites.png)
+The history of your uploads and downloads. **Clear history** empties it.
 
 ![Transfers](guide/en-15-transfers.png)
 
@@ -368,10 +393,10 @@ Fill in **Via server**, the **Listen port** (and **Listen address** if needed), 
 
 | Section | Settings |
 |---|---|
-| **Appearance** | **Language** (System, English, العربية), **Theme** (System, Light, Dark). |
+| **Appearance** | **Language** (System, English, العربية), **Theme** (System, Light, Dark). On a computer: **System title bar**, **Hide the side bar** and **Hide the scroll bars**. |
 | **Terminal** | **Terminal font size**; **Terminal colors**: background, text, cursor, selection and the 16 colors of the palette. Tap any color to pick a new one, or type a code such as `#1E1E2E`. **Reset colors** brings back the defaults. The colors apply to all servers. |
 | **Files** | **Show hidden files**, **Confirm before deleting**, **Parallel transfers** (how many files are copied at once), **Folder item counts** (Always, Wi-Fi only or Off), **Open folders with one click**, **Download folder** and **Always save in the download folder** (computers). |
-| **Connection** | **Keep-alive interval** (how often KobriSH checks the connection and measures latency); **Close in background** (phones: closes connections after a while in the background and reconnects when you return, with terminals back in their folders); **Known hosts** (the servers you trusted; tap one to **Forget** its key). |
+| **Connection** | **Keep-alive interval** (how often KobriSH checks the connection and measures latency); **Go back to open servers** (at the start, KobriSH connects to the servers that were open when you closed it, in the same folders and with the same terminals. Commands that were running don't start again, and a server without a saved password asks for it once you open its tab. With several windows, only the first one does this); **Close in background** (phones: closes connections after a while in the background and reconnects when you return, with terminals back in their folders); **Known hosts** (the servers you trusted; tap one to **Forget** its key). |
 | **Sync** | **Sync between devices**: see [Sync between devices](#10-sync-between-devices). |
 | **Security** | **Auto-lock** (lock after a time without use, or Never), **Change master password**, **Unlock with fingerprint** (phones), **Lock** (lock now; Ctrl+Shift+L on a computer). |
 | **About** | Version, **Check for updates** (computers, once a day), **Check now**, **Privacy policy**, and **Reset app**. |
@@ -383,7 +408,7 @@ Install the new version over the old one; your servers and settings stay.
 
 ## 10. Sync between devices
 
-Sync keeps your servers, keys, tunnels, favorites and settings the same on your computers and phone. Each
+Sync keeps your servers, keys, tunnels, saved folders and settings the same on your computers and phone. Each
 device keeps its own master password. Transfers, the download folder and the terminal panel's place stay
 on each device.
 
@@ -400,8 +425,9 @@ Choose **Through one of my servers**, then the server to **Keep the sync file on
 file there (**File on the server**, `.kobrish/sync.bin` in your home folder unless you change it). Leave
 **Sync code** empty and press **Start**.
 
-KobriSH then shows the **Sync code**. On each other device, add the same server, open the same menu, choose the
-server and enter the code. Keep the code private: anyone with the code and access to the file can read your data.
+KobriSH then shows the **Sync code**, as a QR code and as text. On each other device, add the same server, open the
+same menu, choose the server and enter the code. On an Android phone, **Scan QR code** reads it with the camera
+instead: the phone asks for the camera then, and the picture is never saved or sent. Keep the code private: anyone with the code and access to the file can read your data.
 
 ![The sync code](guide/en-18-sync-code.png)
 
@@ -437,13 +463,14 @@ stays safe even from future quantum computers.
 
 ### On phones: KobriSH Pro
 
-On a computer everything is free. On a phone, **KobriSH Pro** unlocks four things; the rest is free:
+On a computer everything is free. On a phone, **KobriSH Pro** unlocks five things; the rest is free:
 
 | | Without Pro | With Pro |
 |---|---|---|
 | Sync between devices | Free for 30 days from your first sync | Yes |
 | [Categories](#categories) | One plain list | Yes |
 | [Services](#services) | No | Yes |
+| [Saved folders](#moving-through-folders) | No | Yes |
 | Servers connected at the same time | 5 | Any number |
 
 You pick the amount (from US$2.99), paid once through the app store, and every amount unlocks the same Pro for good.
@@ -451,7 +478,7 @@ You pick the amount (from US$2.99), paid once through the app store, and every a
 reminds you once, three days before they end. On a new phone with the same Google account, open that page once and Pro
 unlocks by itself.
 
-Without Pro nothing is lost: your data stays on the phone, and categories that came from your computer are kept until
+Without Pro nothing is lost: your data stays on the phone, and categories and saved folders that came from your computer are kept until
 you unlock them. Several terminals on one server count as one connection, and KobriSH never closes a connection to
 make room: it asks which one to disconnect.
 
@@ -466,7 +493,9 @@ make room: it asks which one to disconnect.
 | Keys | Action |
 |---|---|
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste |
-| Ctrl+Shift+T / Ctrl+Shift+W | New tab / close tab |
+| Ctrl+Shift+T / Ctrl+Shift+W | New tab / close the tab, or a part of a split one |
+| Ctrl+Shift+E / Ctrl+Shift+O | Split right / down |
+| Alt + arrows | Go to another part of a split tab (Mac: ⌥⌘ + arrows) |
 | Ctrl+PgUp / Ctrl+PgDn, Alt+1…9 | Switch tabs |
 | Ctrl+Shift+F | Find |
 | Ctrl + / Ctrl − / Ctrl 0 | Text size |
@@ -490,6 +519,7 @@ make room: it asks which one to disconnect.
 | F11 | Maximize, and back |
 | Ctrl+A / Esc | Select all / none |
 | F5 | Refresh |
+| Ctrl+F | Find in this folder |
 | Ctrl+L | Type a path |
 
 On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
@@ -508,7 +538,8 @@ On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
 | Keys | Action |
 |---|---|
 | Ctrl+Tab | The server used before |
-| Ctrl+Shift+K | List of the open servers |
+| Ctrl+Shift+K | Search servers and saved folders |
+| Ctrl+Shift+B | Hide or show the side bar |
 | Ctrl+Shift+L | Lock KobriSH |
 | Esc | Close a dialog or menu, clear the selection |
 
@@ -531,7 +562,7 @@ On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
 
 | Message | What to try |
 |---|---|
-| Authentication failed | Check the user name, password or key. Edit the server from its card. |
+| Authentication failed | Check the user name and the key. Edit the server from its card. |
 | Server address not found | Check the spelling of the host. Enter only the name or IP, no `user@` or `:port`. |
 | Connection refused / The connection timed out | Check the port, and that the server is on and SSH is running. |
 | The network or the server can't be reached | Check your internet connection or VPN. |

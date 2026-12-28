@@ -241,6 +241,7 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 	}
 	u.watchPane(gtx, b)
 	u.fileKeys(gtx, b)
+	u.findKeys(gtx, b)
 	b.followShell(gtx)
 	remote := b.sess != nil
 	u.selectionClicks(gtx, b)
@@ -250,9 +251,6 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 		} else {
 			b.uploadPicked()
 		}
-	}
-	if b.newBtn.Clicked(gtx) {
-		u.createMenu(b)
 	}
 	if b.menuBtn.Clicked(gtx) || rightClicked(gtx, &b.blank) {
 		u.folderMenu(b)
@@ -309,7 +307,7 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 		iconBtn(true, &b.backBtn, rtlMirror{icBack}, can(b.back), i18n.T("tip.back")),
 		iconBtn(true, &b.fwdBtn, rtlMirror{icForward}, can(b.fwd), i18n.T("tip.forward")),
 		iconBtn(true, &b.upBtn, icUp, th.P.TextSec, i18n.T("tip.up")),
-		iconBtn(true, &b.newBtn, icAdd, th.P.TextSec, i18n.T("tip.new")),
+		iconBtn(true, &b.findBtn, icSearch, th.P.TextSec, i18n.T("files.search")),
 		iconBtn(true, &b.menuBtn, icMore, th.P.TextSec, i18n.T("tip.more")),
 	}
 	top, bottom := unit.Dp(12), unit.Dp(4)
@@ -367,6 +365,7 @@ func (u *UI) pane(gtx C, b *Browser, tight bool) D {
 					)
 				})
 			}),
+			rigid(b.findBar),
 			// Toolbar.
 			rigid(func(gtx C) D {
 				if narrow {
@@ -568,6 +567,9 @@ func (u *UI) tableRow(gtx C, b *Browser, e sftpx.Entry) D {
 				typeCol := flexed(w[2], func(gtx C) D {
 					return cell(gtx, th, func(gtx C) D { return th.Text(gtx, 13, typeLabel(e), th.P.TextSec, false) })
 				})
+				if e.Broken && w[2] > 0 {
+					size = "" // the type says it
+				}
 				if w[2] == 0 {
 					typeCol = rigid(func(gtx C) D { return D{} })
 				}
@@ -575,7 +577,7 @@ func (u *UI) tableRow(gtx C, b *Browser, e sftpx.Entry) D {
 					rigid(func(gtx C) D { return checkbox(gtx, th, &r.check, sel) }),
 					flexed(w[0], func(gtx C) D {
 						return th.Row(gtx, layout.Middle,
-							rigid(func(gtx C) D { return fileIcon(gtx, th, e.Kind, 26) }),
+							rigid(func(gtx C) D { return entryIcon(gtx, th, e, 26) }),
 							spacerW(8),
 							flexed(1, func(gtx C) D {
 								return cell(gtx, th, func(gtx C) D { return th.Name(gtx, 14, e.Name, th.P.Text, false) })
@@ -820,6 +822,12 @@ var (
 
 // typeLabel is the Type column text: "Folder" or the file extension.
 func typeLabel(e sftpx.Entry) string {
+	if e.Broken {
+		return i18n.T("files.broken")
+	}
+	if e.IsLink {
+		return i18n.T("files.link")
+	}
 	if e.IsDir {
 		return i18n.T("files.folder")
 	}

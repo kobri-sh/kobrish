@@ -61,7 +61,7 @@ func runsCode(name string) bool {
 
 // canOpen reports whether e can be opened in the system's app for its type.
 func (u *UI) canOpen(e sftpx.Entry) bool {
-	if u.plat.OpenFile == nil || e.IsDir || runsCode(e.Name) {
+	if u.plat.OpenFile == nil || e.IsDir || e.Broken || runsCode(e.Name) {
 		return false
 	}
 	// A program without an extension, on either side.
@@ -101,6 +101,8 @@ func isText(e sftpx.Entry) bool {
 // can be text at all, or the file's menu.
 func (u *UI) openEntry(b *Browser, e sftpx.Entry) {
 	switch {
+	case e.Broken:
+		u.toastErr(i18n.F("files.brokenopen", e.Name))
 	case isText(e):
 		u.editorScr.open(u, b, e)
 		u.editorScr.guessed = true

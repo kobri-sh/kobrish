@@ -88,6 +88,6 @@ func (b *Browser) followShell(gtx C) {
 
 func sameEntries(a, b []sftpx.Entry) bool {
 	return slices.EqualFunc(a, b, func(x, y sftpx.Entry) bool {
-		return x.Name == y.Name && x.Size == y.Size && x.Mode == y.Mode && x.ModTime.Equal(y.ModTime) && x.IsDir == y.IsDir && x.IsLink == y.IsLink
+		return x.Name == y.Name && x.Size == y.Size && x.Mode == y.Mode && x.ModTime.Equal(y.ModTime) && x.IsDir == y.IsDir && x.IsLink == y.IsLink && x.Broken == y.Broken
 	})
 }

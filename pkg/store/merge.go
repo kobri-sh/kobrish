@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"sort"
 )
 
@@ -115,7 +116,12 @@ func mergeData(base, mine, theirs *Data) *Data {
 		Categories: mergeList(base.Categories, mine.Categories, theirs.Categories, categoryID, mergeValue[Category]),
 		Settings:   mergeValue(base.Settings, mine.Settings, theirs.Settings),
 		Sync:       mergeValue(base.Sync, mine.Sync, theirs.Sync),
+		Open:       theirs.Open,
 		extra:      mergeExtra(base.extra, mine.extra, theirs.extra),
+	}
+
+	if !reflect.DeepEqual(base.Open, mine.Open) {
+		d.Open = mine.Open // whole: only one window at a time keeps it
 	}
 
 	// One side may have deleted a server or key that the other side just

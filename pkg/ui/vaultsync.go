@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	"gioui.org/layout"
@@ -528,6 +529,9 @@ func (u *UI) syncSetupDialog(h store.Host) {
 	cf.Hint = i18n.T("sync.code.hint")
 	busy := false
 	d := &Dialog{Title: i18n.T("sync.title"), Message: i18n.F("sync.msg", h.Title()), Icon: icSwap, Fields: []*Field{pf, cf}}
+	if u.plat.ScanQR != nil {
+		d.Under = u.scanButton(cf)
+	}
 	d.Buttons = []DialogBtn{
 		{Label: i18n.T("action.cancel"), Kind: btnText},
 		{Label: i18n.T("sync.start"), Kind: btnFilled, Action: func(*Dialog) bool {
@@ -666,12 +670,24 @@ func (u *UI) syncCodeDialog() {
 		return
 	}
 	code := c.Code()
+	// Without the spaces: a smaller QR code, whose parts are larger.
+	qr := newQR(strings.ReplaceAll(code, " ", ""))
 	d := &Dialog{Title: i18n.T("sync.codetitle"), Message: i18n.T("sync.codemsg"), Icon: icKey, Body: func(gtx C) D {
-		gtx.Locale = ltrLocale
-		l := u.th.Label(16, code, u.th.P.Text, false)
-		l.Font.Typeface = u.th.Mono
-		l.MaxLines, l.Truncator = 0, ""
-		return layout.Inset{Top: 8}.Layout(gtx, l.Layout)
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			rigid(func(gtx C) D {
+				if qr == nil {
+					return D{}
+				}
+				return layout.Inset{Top: 10, Bottom: 6}.Layout(gtx, func(gtx C) D { return qr.Layout(gtx, 230) })
+			}),
+			rigid(func(gtx C) D {
+				gtx.Locale = ltrLocale
+				l := u.th.Label(16, code, u.th.P.Text, false)
+				l.Font.Typeface = u.th.Mono
+				l.MaxLines, l.Truncator = 0, ""
+				return layout.Inset{Top: 8}.Layout(gtx, l.Layout)
+			}),
+		)
 	}}
 	d.Buttons = []DialogBtn{
 		{Label: i18n.T("action.copy"), Kind: btnText, Action: func(*Dialog) bool {

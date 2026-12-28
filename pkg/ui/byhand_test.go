@@ -170,6 +170,10 @@ func TestEditedLoginReconnects(t *testing.T) {
 	}
 	remote := s.Remote
 	d.Buttons[1].Action(d)
+	if !settled(e, w, h, 5*time.Second, func() bool { return u.modal != nil && u.modal == Modal(u.keyAsk) }) {
+		t.Fatalf("the wrong password wasn't tried: state %v", s.State)
+	}
+	u.closeModal()
 	if !settled(e, w, h, 5*time.Second, func() bool { return s.State == sFailed }) {
 		t.Fatalf("the wrong password wasn't tried: state %v", s.State)
 	}

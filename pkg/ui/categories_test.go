@@ -37,7 +37,6 @@ func shown(groups []catGroup) string {
 func TestCategoriesOnPages(t *testing.T) {
 	e, u := openEnv(t)
 	st := ProState{}
-	u.home.tab = 1
 	plain, _ := u.home.groups(u)
 	if len(plain) != 1 || len(plain[0].hosts) != 4 {
 		t.Fatalf("without categories: %s", shown(plain))
@@ -138,7 +137,7 @@ func offersConnect(u *UI) bool {
 
 func TestFoldCategories(t *testing.T) {
 	e, u := openEnv(t)
-	u.page, u.home.tab = PageHome, 1
+	u.page = PageHome
 	work, home := u.data.AddCategory("Work"), u.data.AddCategory("Home")
 	u.setCategory("h2", work.ID)
 	count := func() int {

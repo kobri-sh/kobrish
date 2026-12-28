@@ -4,6 +4,7 @@ import (
 	"context"
 	"gioui.org/io/key"
 	"image"
+	"image/color"
 	"io"
 	"net"
 	"strconv"
@@ -231,11 +232,84 @@ func (u *UI) installKey(k store.Key) {
 						u.toastErr(i18n.F("keys.installfail", errText(err)))
 						return
 					}
-					u.toastMsg(i18n.F("keys.installed", h.Title()))
+					u.tryKey(k, s.Host)
 				})
 			}()
 		})
 	})
+}
+
+// tryKey signs in to h with the key alone, over a connection of its own, and
+// offers to use it from then on. Nothing changes before it has worked: a server
+// may refuse keys, or this kind of key.
+func (u *UI) tryKey(k store.Key, h store.Host) {
+	if h.Auth == store.AuthKey && h.KeyID == k.ID {
+		u.toastMsg(i18n.F("keys.installed", h.Title()))
+		return
+	}
+	alone := h
+	alone.Auth, alone.KeyID, alone.Password = store.AuthKey, k.ID, ""
+	cfg, err := u.hostConfig(context.Background(), alone)
+	if err != nil {
+		u.toastErr(friendlyErr(err))
+		return
+	}
+	cfg.ConfirmHostKey = nil // it was accepted a moment ago; another one is refused
+	cfg.Patient, cfg.OnSilent = false, nil
+	go func() {
+		conn, err := sshx.Dial(context.Background(), cfg)
+		if err == nil {
+			conn.Close()
+		}
+		u.post(func() {
+			if err != nil {
+				u.toastErr(i18n.F("keys.notaccepted", h.Title(), friendlyErr(err)))
+				return
+			}
+			u.offerKey(k, h)
+		})
+	}()
+}
+
+func (u *UI) offerKey(k store.Key, h store.Host) {
+	cur, ok := u.savedHost(h)
+	if !ok || u.locked || u.modal != nil { // locked or busy meanwhile: don't get in the way
+		u.toastMsg(i18n.F("keys.installed", h.Title()))
+		return
+	}
+	msg := i18n.T("keys.usemsg")
+	if cur.Password != "" {
+		msg += " " + i18n.T("keys.usekeeps")
+	}
+	u.openModal(&Dialog{Title: i18n.F("keys.use", h.Title()), Message: msg, Icon: icKey, Buttons: []DialogBtn{
+		{Label: i18n.T("open.notnow"), Kind: btnText},
+		{Label: i18n.T("keys.usebtn"), Kind: btnFilled, Action: func(*Dialog) bool {
+			cur, ok := u.savedHost(h)
+			if _, still := u.data.Key(k.ID); !ok || !still {
+				return true
+			}
+			edited := cur
+			edited.Auth, edited.KeyID = store.AuthKey, k.ID
+			edited = u.data.EditHost(cur, edited)
+			for _, s := range u.sessions { // for its next connection
+				if s.Host.ID == h.ID && sameLogin(s.Host, cur) {
+					s.Host = edited
+				}
+			}
+			u.save()
+			u.toastMsg(i18n.F("keys.useon", h.Title()))
+			return true
+		}},
+	}})
+}
+
+// savedHost is h as saved now, if its login is still the one h had.
+func (u *UI) savedHost(h store.Host) (store.Host, bool) {
+	if u.data == nil {
+		return h, false
+	}
+	cur, ok := u.data.Host(h.ID)
+	return cur, ok && sameLogin(cur, h)
 }
 
 func (u *UI) generateKeyDialog(done func(store.Key)) {
@@ -307,11 +381,21 @@ func (u *UI) generateKeyDialog(done func(store.Key)) {
 // importKeyDialog imports a private key by pasting it, loading a file, or (on
 // desktop) one click on a key found in ~/.ssh. done, if set, gets the new key
 // (or the existing one when the same key was imported before).
+//
+// The key itself isn't shown: once there is one, its kind and fingerprint take
+// the place of the text.
 func (u *UI) importKeyDialog(done func(store.Key)) {
 	name := newField(i18n.T("keys.name"), true)
 	pemF := newField(i18n.T("keys.pem"), false)
 	pemF.Mono = true
 	pemF.Hint = "-----BEGIN OPENSSH PRIVATE KEY-----"
+	var in struct {
+		pem    string // "" while there is none
+		info   sshx.KeyInfo
+		locked bool
+		err    error
+	}
+	var clearKey widget.Clickable
 	pass := newField(i18n.T("keys.passphrase"), true)
 	pass.Secret, pass.LTR = true, true
 	var pick widget.Clickable
@@ -324,15 +408,50 @@ func (u *UI) importKeyDialog(done func(store.Key)) {
 			u.post(func() { found = keys })
 		}()
 	}
-	d := &Dialog{Title: i18n.T("keys.import"), Icon: icKey, Wide: true, Fields: []*Field{name, pemF, pass}}
+	d := &Dialog{Title: i18n.T("keys.import"), Icon: icKey, Wide: true, Fields: []*Field{name, pemF}}
+	take := func(text string) {
+		in.pem = strings.TrimSpace(text)
+		in.info, in.locked, in.err = sshx.PeekKey(in.pem)
+		pemF.Editor = widget.Editor{} // with what could be undone
+		pass.Editor.SetText("")
+		pemF.Err, pass.Err = "", ""
+		d.Fields = []*Field{name}
+		if in.locked {
+			d.Fields = append(d.Fields, pass)
+		}
+	}
+	drop := func() {
+		in.pem, chosen = "", -1
+		pass.Editor.SetText("")
+		d.Fields = []*Field{name, pemF}
+	}
 	d.Body = func(gtx C) D {
 		th := u.th
 		for i, k := range found {
 			if foundClicks.at(i).Clicked(gtx) {
+				if chosen == i {
+					drop()
+					continue
+				}
+				take(k.PEM)
 				chosen = i
-				pemF.Editor.SetText(k.PEM)
 				name.Editor.SetText(k.Name)
-				pemF.Err, pass.Err = "", ""
+				if in.locked && !u.mobile() {
+					gtx.Execute(key.FocusCmd{Tag: &pass.Editor})
+				}
+			}
+		}
+		if clearKey.Clicked(gtx) {
+			drop()
+		}
+		if t := pemF.Editor.Text(); in.pem == "" && holdsKey(t) {
+			take(t)
+			next := &name.Editor
+			if in.locked {
+				next = &pass.Editor
+			}
+			if !u.mobile() {
+				gtx.Execute(key.FocusCmd{Tag: next})
 			}
 		}
 		if pick.Clicked(gtx) && u.plat.ChooseFiles != nil {
@@ -348,7 +467,7 @@ func (u *UI) importKeyDialog(done func(store.Key)) {
 				nm, _ := pickedInfo(fs[0], 0)
 				u.post(func() {
 					chosen = -1
-					pemF.Editor.SetText(string(b))
+					take(string(b))
 					if name.Text() == "" {
 						name.Editor.SetText(nm)
 					}
@@ -387,18 +506,30 @@ func (u *UI) importKeyDialog(done func(store.Key)) {
 				})
 			}))
 		}
+		if in.pem != "" && (chosen < 0 || in.err != nil) { // a chosen one is marked in the list
+			rows = append(rows, rigid(func(gtx C) D {
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D { return u.keyCard(gtx, in.info, in.err, &clearKey) })
+			}))
+		}
 		return th.Col(gtx, rows...)
 	}
 	d.Buttons = []DialogBtn{
 		{Label: i18n.T("action.cancel"), Kind: btnText},
 		{Label: i18n.T("keys.importbtn"), Kind: btnFilled, Action: func(*Dialog) bool {
-			pemStr := strings.TrimSpace(pemF.Editor.Text())
+			if in.pem == "" {
+				if pemF.Err = i18n.T("err.required"); pemF.Text() != "" {
+					pemF.Err = i18n.T("keys.notkey")
+				}
+				return false
+			}
+			if in.err != nil {
+				return false // the card says it
+			}
+			pemStr := in.pem
 			info, err := sshx.InspectKey(pemStr, pass.Editor.Text(), "")
 			if err != nil {
-				if err == sshx.ErrPassphraseNeeded {
+				if pass.Err = i18n.T("keys.badpass"); err == sshx.ErrPassphraseNeeded {
 					pass.Err = i18n.T("err.passphrase")
-				} else {
-					pemF.Err = i18n.F("keys.invalid", errText(err))
 				}
 				return false
 			}
@@ -425,6 +556,49 @@ func (u *UI) importKeyDialog(done func(store.Key)) {
 		}},
 	}
 	u.openModal(d)
+}
+
+// holdsKey reports text that is a whole private key, readable or not.
+func holdsKey(s string) bool {
+	return strings.Contains(s, "-----BEGIN ") && strings.Contains(s, "-----END ") ||
+		strings.Contains(s, "PuTTY-User-Key-File-") && strings.Contains(s, "Private-MAC:")
+}
+
+// keyCard shows a key that is about to be imported, without the key itself.
+func (u *UI) keyCard(gtx C, info sshx.KeyInfo, err error, clear *widget.Clickable) D {
+	th := u.th
+	title, sub, c := info.Type, shortFP(info.Fingerprint), th.P.Primary
+	switch {
+	case err != nil:
+		title, sub, c = i18n.T("keys.notkey"), "", th.P.Danger
+	case info.Type == "": // the format says nothing before the passphrase
+		title, sub = i18n.T("keys.locked"), ""
+	default:
+		if _, ok := u.keyByFingerprint(info.Fingerprint); ok {
+			sub = i18n.T("keys.already")
+		}
+	}
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return box(gtx, 12, th.P.SurfaceAlt, color.NRGBA{}, func(gtx C) D {
+		return th.Inset(8, 4, 8, 14).Layout(gtx, func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				rigid(func(gtx C) D { return drawIcon(gtx, icKey, 22, c) }),
+				spacerW(12),
+				flexed(1, func(gtx C) D {
+					return th.Col(gtx,
+						rigid(func(gtx C) D { return Fill(gtx, func(gtx C) D { return th.Wrap(gtx, 15, title, th.P.Text) }) }),
+						rigid(func(gtx C) D {
+							if sub == "" {
+								return D{}
+							}
+							return Fill(gtx, func(gtx C) D { return th.Name(gtx, 12, sub, th.P.TextSec, false) })
+						}),
+					)
+				}),
+				rigid(func(gtx C) D { return iconButton(gtx, th, clear, icClose, th.P.TextSec) }),
+			)
+		})
+	})
 }
 
 // keyByFingerprint finds a saved key by its SHA256 fingerprint.
@@ -718,93 +892,6 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 		}},
 	}
 	u.openModal(d)
-}
-
-// --- favorites ----------------------------------------------------------------------------
-
-type favoritesScreen struct {
-	bar   appBarState
-	list  widget.List
-	hosts map[string]*hostRowW
-	marks map[string]*widget.Clickable
-	more  map[string]*moreBtn
-	cats  catState
-}
-
-func (f *favoritesScreen) Layout(gtx C, u *UI) D {
-	th := u.th
-	if f.hosts == nil {
-		f.hosts, f.marks, f.more = map[string]*hostRowW{}, map[string]*widget.Clickable{}, map[string]*moreBtn{}
-	}
-	u.hostSelClicks(gtx, u.chosenHosts())
-	var items []layout.Widget
-	var favHosts []store.Host
-	for _, h := range u.data.Hosts {
-		if h.Favorite {
-			favHosts = append(favHosts, h)
-		}
-	}
-	if len(favHosts) == 0 && len(u.data.Bookmarks) == 0 {
-		items = append(items, func(gtx C) D {
-			gtx.Constraints.Min.Y = gtx.Dp(340)
-			return emptyState(gtx, th, icStarBorder, i18n.T("fav.empty"), i18n.T("fav.emptyhint"), nil, "")
-		})
-	}
-	if len(favHosts) > 0 {
-		items = append(items, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("fav.servers"), "", nil) })
-		items = append(items, f.cats.groupItems(u, u.groupHosts(favHosts, false), true, func(gtx C, h store.Host) D {
-			r, ok := f.hosts[h.ID]
-			if !ok {
-				r = &hostRowW{}
-				f.hosts[h.ID] = r
-			}
-			return u.hostCard(gtx, r, h)
-		})...)
-	}
-	if len(u.data.Bookmarks) > 0 {
-		items = append(items, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("fav.folders"), "", nil) })
-		for _, bm := range u.data.Bookmarks {
-			bm := bm
-			click, ok := f.marks[bm.ID]
-			if !ok {
-				click = new(widget.Clickable)
-				f.marks[bm.ID] = click
-			}
-			more, ok := f.more[bm.ID]
-			if !ok {
-				more = new(moreBtn)
-				f.more[bm.ID] = more
-			}
-			host, _ := u.data.Host(bm.HostID)
-			if click.Clicked(gtx) {
-				u.browse(host, bm.Path)
-			}
-			if more.asked(gtx) {
-				u.openModal(&Menu{Title: bm.Name, Subtitle: bm.Path, Items: []MenuItem{
-					{Icon: icDelete, Label: i18n.T("files.removefav"), Danger: true, Action: func() {
-						u.data.ToggleBookmark(bm.HostID, bm.Path, bm.Name)
-						u.save()
-					}},
-				}})
-			}
-			items = append(items, func(gtx C) D {
-				return contextArea(gtx, &more.ctx, func(gtx C) D {
-					return listCard(gtx, th, click, icFolder, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE9B940, 0}, bm.Name,
-						host.Title()+" : "+bm.Path, false, func(gtx C) D { return iconButton(gtx, th, &more.Clickable, icMore, th.P.TextSec) })
-				})
-			})
-		}
-	}
-	chosen := u.chosenHosts()
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		flexed(1, func(gtx C) D {
-			if len(chosen) > 0 && u.class != expanded {
-				return u.pageWithBar(gtx, &f.list, items, nil, func(gtx C) D { return u.hostSelTop(gtx, chosen) })
-			}
-			return u.pageScaffold(gtx, &f.bar, &f.list, i18n.T("nav.favorites"), "", items, nil)
-		}),
-		rigid(func(gtx C) D { return u.hostSelBottom(gtx, chosen) }),
-	)
 }
 
 // --- transfers ----------------------------------------------------------------------------

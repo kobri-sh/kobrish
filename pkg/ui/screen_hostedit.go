@@ -135,6 +135,23 @@ func (e *hostEditScreen) collect(u *UI) (store.Host, bool) {
 	return h, ok
 }
 
+// store saves the form, if it is filled in right.
+func (e *hostEditScreen) store(u *UI) (store.Host, bool) {
+	h, ok := e.collect(u)
+	if !ok {
+		return h, false
+	}
+	h = u.data.EditHost(e.orig, h)
+	u.save()
+	e.was = e.form()
+	for _, s := range u.sessions {
+		if s.Host.ID == h.ID && (s.State == sFailed || s.State == sClosed) {
+			s.setHost(h)
+		}
+	}
+	return h, true
+}
+
 func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	th := u.th
 	if e.focusFirst {
@@ -195,16 +212,8 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	}
 	saveClicked, connectClicked := e.save.Clicked(gtx), e.saveConnect.Clicked(gtx) || enter
 	if saveClicked || connectClicked {
-		if h, ok := e.collect(u); ok {
-			h = u.data.EditHost(e.orig, h)
-			u.save()
-			e.was = e.form()
+		if h, ok := e.store(u); ok {
 			u.goBack()
-			for _, s := range u.sessions {
-				if s.Host.ID == h.ID && (s.State == sFailed || s.State == sClosed) {
-					s.setHost(h)
-				}
-			}
 			if connectClicked {
 				u.browseEdited(h)
 			} else {

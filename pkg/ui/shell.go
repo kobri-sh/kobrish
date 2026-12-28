@@ -3,10 +3,10 @@ package ui
 import (
 	"image"
 	"image/color"
+	"slices"
 	"time"
 
 	"gioui.org/gesture"
-	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -19,14 +19,12 @@ import (
 )
 
 type shellState struct {
-	nav        [9]widget.Clickable
+	nav        [10]widget.Clickable
 	railList   layout.List
+	railHit    bool // an item was just clicked
+	peek       railPeek
 	railPage   Page // page and rail height railList was last scrolled for
 	railH      int
-	topTabs    [3]widget.Clickable
-	newConn    widget.Clickable
-	settings   widget.Clickable
-	sessBtn    widget.Clickable
 	dockStrip  widget.Clickable // the minimized panel
 	dockTitle  gesture.Click
 	dockOpen   bool
@@ -37,9 +35,8 @@ type shellState struct {
 	dockDragSz int          // panel size (px) when the drag started
 	dockMoved  bool         // the pointer really moved: a click changes nothing
 	dockClick  time.Duration
-	dockOff    int // the edge's offset in the content area last frame (px)
-	search     *Field
-	searchPage Page // where the search was typed
+	dockOff    int  // the edge's offset in the content area last frame (px)
+	searchPage Page // where a search was opened
 }
 
 type navItem struct {
@@ -79,6 +76,7 @@ func (u *UI) layoutCompact(gtx C) D {
 	}
 	for i, it := range items {
 		if u.shell.nav[i].Clicked(gtx) {
+			u.shell.railHit = true
 			if it.act != nil {
 				it.act()
 			} else {
@@ -132,21 +130,29 @@ func bottomNavItem(gtx C, th *Theme, click *widget.Clickable, ic Icon, label str
 }
 
 func (u *UI) railItems() []navItem {
-	return []navItem{
+	transfers := i18n.T("nav.transfers")
+	if n, _ := u.queue.Active(); n > 0 {
+		transfers = i18n.F("nav.transfers.n", n)
+	}
+	items := []navItem{
 		{icon: icDashboard, label: i18n.T("nav.home"), page: PageHome},
-		{icon: icTerminal, label: i18n.T("nav.terminals"), page: PageTerminal},
-		{icon: icFolderOpen, label: i18n.T("nav.sftp"), page: PageFiles},
+		{icon: icFolderOpen, label: i18n.T("nav.files"), page: PageFiles},
 		{icon: icKey, label: i18n.T("nav.keys"), page: PageKeys},
 		{icon: icSwap, label: i18n.T("nav.tunnels"), page: PageTunnels},
-		{icon: icStar, label: i18n.T("nav.favorites"), page: PageFavorites},
+		{icon: icHistory, label: transfers, page: PageTransfers},
 		{icon: icAdd, label: i18n.T("nav.addhost"), act: u.startNewHost},
 	}
+	if u.class != expanded { // there the terminal is beside the files
+		items = slices.Insert(items, 1, navItem{icon: icTerminal, label: i18n.T("nav.terminals"), page: PageTerminal})
+	}
+	return items
 }
 
 func (u *UI) layoutRail(gtx C, items []navItem, withSettings bool) D {
 	th := u.th
 	for i, it := range items {
 		if u.shell.nav[i].Clicked(gtx) {
+			u.shell.railHit = true
 			if it.act != nil {
 				it.act()
 			} else if it.page == PageTerminal {
@@ -158,6 +164,7 @@ func (u *UI) layoutRail(gtx C, items []navItem, withSettings bool) D {
 	}
 	setIdx := len(u.shell.nav) - 1
 	if withSettings && u.shell.nav[setIdx].Clicked(gtx) {
+		u.shell.railHit = true
 		u.navigateRoot(PageSettings)
 	}
 	low := gtx.Constraints.Max.Y < gtx.Dp(railItemH)*(len(items)+1)+gtx.Dp(20)
@@ -257,16 +264,7 @@ func railItem(gtx C, th *Theme, low bool, click *widget.Clickable, ic Icon, labe
 }
 
 func (u *UI) layoutMedium(gtx C) D {
-	th := u.th
-	items := u.railItems()
-	return th.Row(gtx, layout.Start,
-		rigid(func(gtx C) D { return u.layoutRail(gtx, items, true) }),
-		rigid(func(gtx C) D {
-			gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-			return vdivider(gtx, th)
-		}),
-		flexed(1, func(gtx C) D { return u.layoutPage(gtx, u.page) }),
-	)
+	return u.besideRail(gtx, func(gtx C) D { return u.layoutPage(gtx, u.page) })
 }
 
 // layoutExpanded is the desktop window from the mockup: status line, top
@@ -282,6 +280,9 @@ func (u *UI) layoutExpanded(gtx C) D {
 			t.RequestFocus(false)
 		}
 	}
+	if u.page == PageTerminal { // no page of its own here
+		u.page, u.shell.dockOpen = PageFiles, true
+	}
 	u.launchLayout()
 	u.files.topGap = dockGap
 	// A maximized file pane has all the room, as a maximized terminal has.
@@ -292,29 +293,20 @@ func (u *UI) layoutExpanded(gtx C) D {
 		u.shell.dockMax = false
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		rigid(func(gtx C) D { return u.desktopTopBar(gtx) }),
-		rigid(func(gtx C) D { return divider(gtx, th) }),
 		flexed(1, func(gtx C) D {
-			return th.Row(gtx, layout.Start,
-				rigid(func(gtx C) D { return u.layoutRail(gtx, u.railItems(), true) }),
-				rigid(func(gtx C) D {
-					gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-					return vdivider(gtx, th)
-				}),
-				flexed(1, func(gtx C) D {
-					page := func(gtx C) D { return u.layoutPage(gtx, u.page) }
-					switch {
-					case showDock:
-						page = u.layoutWithDock
-					case hasDock:
-						page = u.layoutWithStrip
-					}
-					if u.page == PageFiles && u.active != nil && u.active.Remote != nil && !u.shell.dockMax {
-						return u.underStats(gtx, showDock, page)
-					}
-					return page(gtx)
-				}),
-			)
+			return u.besideRail(gtx, func(gtx C) D {
+				page := func(gtx C) D { return u.layoutPage(gtx, u.page) }
+				switch {
+				case showDock:
+					page = u.layoutWithDock
+				case hasDock:
+					page = u.layoutWithStrip
+				}
+				if u.page == PageFiles && u.active != nil && u.active.Remote != nil && !u.shell.dockMax {
+					return u.underStats(gtx, showDock, page)
+				}
+				return page(gtx)
+			})
 		}),
 		rigid(func(gtx C) D { return divider(gtx, th) }),
 		rigid(func(gtx C) D { return u.statusBar(gtx) }),
@@ -512,7 +504,7 @@ func (u *UI) layoutWithStrip(gtx C) D {
 	page := flexed(1, func(gtx C) D { return u.layoutPage(gtx, u.page) })
 	title := i18n.T("term.session")
 	if s := u.active; len(s.Terms) > 0 {
-		title = i18n.F("dock.title", s.tabLabel(s.Terms[s.ActiveTerm]))
+		title = i18n.F("dock.title", s.tabLabel(s.frontGroup().chip()))
 	}
 	strip := func(gtx C) D {
 		return pressable(gtx, th, &u.shell.dockStrip, 14, func(gtx C) D {
@@ -570,158 +562,6 @@ func doubleClicked(gtx C, c *gesture.Click) bool {
 	}
 }
 
-func (u *UI) desktopTopBar(gtx C) D {
-	th := u.th
-	tabs := []string{i18n.T("top.recent"), i18n.T("top.remote"), i18n.T("top.transfers")}
-	if n, _ := u.queue.Active(); n > 0 {
-		tabs[2] = i18n.F("top.transfers.n", n)
-	}
-	pages := []Page{PageHome, PageFiles, PageTransfers}
-	for i := range tabs {
-		if u.shell.topTabs[i].Clicked(gtx) {
-			u.navigateRoot(pages[i])
-		}
-	}
-	if u.shell.newConn.Clicked(gtx) {
-		u.startNewHost()
-	}
-	if u.shell.settings.Clicked(gtx) {
-		u.navigateRoot(PageSettings)
-	}
-	if u.shell.sessBtn.Clicked(gtx) {
-		u.sessionMenu()
-	}
-	if u.shell.search == nil {
-		u.shell.search = newField("", true)
-		u.shell.search.Hint = i18n.T("top.search")
-	}
-	u.shell.search.Hint = i18n.T("top.search")
-	u.topSearch(gtx)
-	// The box filters the pane in use, and only that one.
-	cur := u.currentBrowser()
-	for _, b := range u.browsers() {
-		if b == cur {
-			b.setQuery(u.shell.search.Text())
-		} else {
-			b.setQuery("")
-		}
-	}
-	sel := -1
-	for i, p := range pages {
-		if u.page == p {
-			sel = i
-		}
-	}
-	fill(gtx, image.Rect(0, 0, gtx.Constraints.Max.X, gtx.Dp(64)), th.P.Surface)
-	tabbed := len(u.sessions) > 1
-	return th.Inset(10, 14, 10, 16).Layout(gtx, func(gtx C) D {
-		right := flexed
-		if tabbed { // what the right side leaves is for the tabs
-			right = func(_ float32, w layout.Widget) layout.FlexChild { return rigid(w) }
-		}
-		return th.Row(gtx, layout.Middle,
-			flexed(1, func(gtx C) D {
-				if tabbed {
-					return th.Inset(0, 10, 0, 0).Layout(gtx, u.topTabs)
-				}
-				return th.Row(gtx, layout.Middle, rigid(func(gtx C) D {
-					return pressable(gtx, th, &u.shell.sessBtn, 10, func(gtx C) D {
-						return layout.Inset{Top: 6, Bottom: 6, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-							return u.connectionSummary(gtx)
-						})
-					})
-				}))
-			}),
-			rigid(func(gtx C) D {
-				gtx.Constraints.Max.X = gtx.Dp(520)
-				return segmentedSmall(gtx, th, u.shell.topTabs[:], tabs, sel)
-			}),
-			right(1, func(gtx C) D {
-				return th.RowSpacing(gtx, layout.Middle, layout.SpaceStart,
-					rigid(func(gtx C) D {
-						if tabbed && u.size.X < gtx.Dp(1700) {
-							return D{} // the tabs need the room; it is on the first page too
-						}
-						return button(gtx, th, &u.shell.newConn, btnOutline, icAdd, i18n.T("top.newconn"))
-					}),
-					spacerW(8),
-					rigid(func(gtx C) D {
-						gtx.Constraints.Max.X = gtx.Dp(200)
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return u.shell.search.Layout(gtx, th)
-					}),
-					spacerW(4),
-					rigid(func(gtx C) D {
-						return tipButton(gtx, th, &u.shell.settings, icSettings, 24, 44, th.P.TextSec, i18n.T("nav.settings"))
-					}),
-				)
-			}),
-		)
-	})
-}
-
-// segmentedSmall is the compact desktop variant of the pill tabs.
-func segmentedSmall(gtx C, th *Theme, clicks []widget.Clickable, labels []string, selected int) D {
-	return box(gtx, 12, th.P.SurfaceAlt, color.NRGBA{}, func(gtx C) D {
-		return pad(gtx, 3, func(gtx C) D {
-			children := make([]layout.FlexChild, len(labels))
-			for i := range labels {
-				i := i
-				children[i] = rigid(func(gtx C) D {
-					return clicks[i].Layout(gtx, func(gtx C) D {
-						pointer.CursorPointer.Add(gtx.Ops)
-						sel := i == selected
-						bg, c := color.NRGBA{}, th.P.TextSec
-						if sel {
-							bg, c = th.P.Surface, th.P.Text
-						} else if clicks[i].Hovered() {
-							bg = th.P.Hover
-						}
-						return box(gtx, 9, bg, color.NRGBA{}, func(gtx C) D {
-							return th.Inset(8, 14, 8, 14).Layout(gtx, func(gtx C) D { return th.Text(gtx, 13, labels[i], c, sel) })
-						})
-					})
-				})
-			}
-			return th.Row(gtx, layout.Middle, children...)
-		})
-	})
-}
-
-// connectionSummary renders "● prod-api (ubuntu@10.0.0.12) • Connected • 18 ms".
-func (u *UI) connectionSummary(gtx C) D {
-	th := u.th
-	s := u.active
-	if s == nil {
-		return th.Row(gtx, layout.Middle,
-			rigid(func(gtx C) D { return dot(gtx, th.P.TextMuted, 9) }),
-			spacerW(8),
-			rigid(func(gtx C) D { return th.Text(gtx, 14, i18n.T("conn.none"), th.P.TextSec, false) }),
-		)
-	}
-	col, state := sessColor(th, s), sessStateText(s)
-	return th.Row(gtx, layout.Middle,
-		rigid(func(gtx C) D { return dot(gtx, col, 9) }),
-		spacerW(8),
-		rigid(func(gtx C) D { return th.Text(gtx, 14, s.Host.Title(), th.P.Text, true) }),
-		spacerW(6),
-		rigid(func(gtx C) D {
-			gtx.Constraints.Max.X = max(0, min(gtx.Constraints.Max.X-gtx.Dp(18), gtx.Dp(300)))
-			// The latency is in the status bar; here it was cut off.
-			addr := "(" + s.Host.Label() + ")"
-			txt := i18n.Dots(addr, state)
-			if !th.Fits(gtx, 13, txt) {
-				// The green dot says "connected" already; any other state matters more than the address.
-				if txt = addr; s.State != sConnected {
-					txt = "• " + state
-				}
-			}
-			return th.Text(gtx, 13, txt, th.P.TextSec, false)
-		}),
-		rigid(func(gtx C) D { return drawIcon(gtx, icExpand, 18, th.P.TextMuted) }),
-	)
-}
-
 func ms(d time.Duration) int { return int(d.Round(time.Millisecond) / time.Millisecond) }
 
 func sessColor(th *Theme, s *Session) color.NRGBA {
@@ -748,14 +588,19 @@ func sessStateText(s *Session) string {
 	return i18n.T("conn.disconnected")
 }
 
-// sessionMenu switches or manages sessions.
-func (u *UI) sessionMenu() {
+// sessionMenu is the ⋮ of the file page on phones and tablets. The open servers
+// are in it only when the strip above the files isn't there to switch with.
+func (u *UI) sessionMenu(strip bool) {
 	const most = 8
 	m := &Menu{Title: i18n.T("sess.title")}
-	if n := len(u.sessions); n > 1 {
+	switch n := len(u.sessions); {
+	case strip || n < 2:
+		if u.active != nil {
+			m.Title = u.active.Host.Title()
+		}
+	case n > most:
 		m.Items = append(m.Items, u.switchItem())
-	}
-	if len(u.sessions) <= most {
+	default:
 		for _, s := range u.sessions {
 			m.Items = append(m.Items, MenuItem{Icon: icServer, Label: i18n.Dots(s.Host.Title(), sessStateText(s)), Selected: s == u.active, Action: func() {
 				if u.switchTo(s) && (s.State == sFailed || s.State == sClosed) {
@@ -765,7 +610,7 @@ func (u *UI) sessionMenu() {
 		}
 	}
 	m.Items = append(m.Items, MenuItem{Icon: icAdd, Label: i18n.T("sess.connectto"), Action: func() {
-		u.pickHost(i18n.T("sess.connectto"), func(h storeHost) { u.connect(h, nil) })
+		u.openConnect(nil)
 	}})
 	if u.active != nil {
 		m.Items = append(m.Items, u.serverItems(u.active)...)
@@ -906,63 +751,46 @@ func (u *UI) layoutToast(gtx C) {
 	})
 }
 
-// topSearch looks for servers: on the home page, and from pages that have
-// nothing to search by going there. On the file pages the box filters files.
-func (u *UI) topSearch(gtx C) {
-	f, h := u.shell.search, &u.home
-	for {
-		ev, ok := f.Editor.Update(gtx)
-		if !ok {
-			return
-		}
-		switch ev.(type) {
-		case widget.ChangeEvent:
-			if f.Text() == "" {
-				continue
-			}
-			switch u.page {
-			case PageHome:
-				h.tab = 1
-			case PageTerminal, PageKeys, PageTunnels, PageFavorites, PageTransfers, PageSettings, PageServices, PageService:
-				h.tab = 1
-				u.navigateRoot(PageHome)
-				u.shell.searchPage = PageHome
-			}
-		case widget.SubmitEvent: // Enter opens the first server found
-			if hosts := h.servers(u); u.page == PageHome && f.Text() != "" && len(hosts) > 0 {
-				u.browse(hosts[0], "")
-			}
-		}
-	}
-}
-
-// leaveSearch takes the keyboard from the search box when a dialog opens,
-// since what is typed next is not meant for it, and ends the search when the
-// page changes.
-func (u *UI) leaveSearch(gtx C) {
-	f := u.shell.search
-	if f == nil {
+// leaveSearch ends a search on the page when that changes.
+func (u *UI) leaveSearch() {
+	if u.page == u.shell.searchPage {
 		return
 	}
-	moved := u.page != u.shell.searchPage
 	u.shell.searchPage = u.page
-	if moved && f.Editor.Len() > 0 {
-		f.Editor.SetText("")
-	}
-	if (moved || u.modal != nil) && gtx.Focused(&f.Editor) {
-		gtx.Execute(key.FocusCmd{})
+	for _, b := range u.browsers() {
+		b.closeFind()
 	}
 }
 
-// clearSearch ends a search (Esc).
-func (u *UI) clearSearch(gtx C) bool {
-	f := u.shell.search
-	if u.class != expanded || f == nil || f.Editor.Len() == 0 && !gtx.Focused(&f.Editor) {
+// openSearch searches the page (Ctrl+F): the servers, or the files of the pane
+// in use.
+func (u *UI) openSearch() {
+	switch b := u.currentBrowser(); {
+	case u.page == PageHome && u.tabsOnTop():
+		u.openSwitcher(swAll)
+	case u.page == PageHome:
+		u.home.openSearch()
+	case u.page == PageFiles && b != nil:
+		b.openFind()
+	}
+}
+
+// closeSearch ends that search (Esc) and reports whether there was one.
+func (u *UI) closeSearch(gtx C) bool {
+	if u.class != expanded {
 		return false
 	}
-	f.Editor.SetText("")
-	gtx.Execute(key.FocusCmd{})
-	return true
+	if u.page != PageFiles {
+		return false
+	}
+	for _, b := range u.browsers() {
+		if b.finding {
+			b.closeFind()
+			b.focusPane()
+			return true
+		}
+	}
+	return false
 }
 
 // currentBrowser is the pane that search applies to.
@@ -1011,9 +839,7 @@ func (u *UI) openTerminalPage() {
 		u.navigateRoot(PageTerminal)
 		return
 	}
-	u.pickHost(i18n.T("term.pickhost"), func(h storeHost) {
-		u.connect(h, func(s *Session) { s.openTerminal("", true) })
-	})
+	u.openConnect(u.connectTerminal)
 }
 
 // icLinkNodes draws the "connections" glyph from the mockup (two linked nodes).

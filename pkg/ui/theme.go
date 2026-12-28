@@ -34,7 +34,7 @@ type Palette struct {
 	Folder                                     color.NRGBA
 
 	// Quick tiles: background, border, disc.
-	TileTerm, TileKeys, TileTunnel, TileFav [3]color.NRGBA
+	TileTerm, TileKeys, TileTunnel, TileXfer [3]color.NRGBA
 
 	// Terminal chrome (header, tabs, key row) is always dark.
 	TermChrome, TermChromeHi, TermChromeBorder, TermChromeText, TermChromeMuted color.NRGBA
@@ -74,7 +74,7 @@ var LightPalette = Palette{
 	TileTerm:   [3]color.NRGBA{rgb(0xE4F4F1), rgb(0xA6DCD3), rgb(0x2E9C8C)},
 	TileKeys:   [3]color.NRGBA{rgb(0xFFF6DB), rgb(0xF3DC8E), rgb(0xF2B826)},
 	TileTunnel: [3]color.NRGBA{rgb(0xE5F0FA), rgb(0xAACBEA), rgb(0x3A8DD6)},
-	TileFav:    [3]color.NRGBA{rgb(0xFFEDE6), rgb(0xF4BBA6), rgb(0xF2744A)},
+	TileXfer:   [3]color.NRGBA{rgb(0xFFEDE6), rgb(0xF4BBA6), rgb(0xF2744A)},
 	TermChrome: rgb(0x18232B), TermChromeHi: rgb(0x22313B), TermChromeBorder: rgb(0x2C3B46),
 	TermChromeText: rgb(0xE3E9EE), TermChromeMuted: rgb(0x8796A2),
 }
@@ -92,7 +92,7 @@ var DarkPalette = Palette{
 	TileTerm:   [3]color.NRGBA{rgb(0x16302C), rgb(0x245048), rgb(0x2DB8A6)},
 	TileKeys:   [3]color.NRGBA{rgb(0x33301C), rgb(0x5A4F25), rgb(0xE9B135)},
 	TileTunnel: [3]color.NRGBA{rgb(0x182A3A), rgb(0x284A66), rgb(0x4C97DF)},
-	TileFav:    [3]color.NRGBA{rgb(0x3A2620), rgb(0x66402F), rgb(0xF2804F)},
+	TileXfer:   [3]color.NRGBA{rgb(0x3A2620), rgb(0x66402F), rgb(0xF2804F)},
 	TermChrome: rgb(0x141D24), TermChromeHi: rgb(0x1F2C36), TermChromeBorder: rgb(0x2A3944),
 	TermChromeText: rgb(0xE3E9EE), TermChromeMuted: rgb(0x8796A2),
 }
@@ -107,6 +107,8 @@ type Theme struct {
 	Mono font.Typeface
 	// Touch is set on phones and tablets.
 	Touch bool
+	// NoBars hides the scroll bars (Prefs.HideBars).
+	NoBars bool
 
 	// editMenu opens the Cut/Copy/Paste menu of a text field (editmenu.go).
 	editMenu func(ed *widget.Editor, masked bool)
@@ -326,6 +328,9 @@ func (t *Theme) Mirror(gtx layout.Context, w layout.Widget) layout.Dimensions {
 // wide for it.
 func (t *Theme) List(gtx layout.Context, l *widget.List, n int, el layout.ListElement) layout.Dimensions {
 	l.Axis = layout.Vertical
+	if t.NoBars {
+		return l.List.Layout(gtx, n, el)
+	}
 	bar := t.scrollBarW(gtx)
 	if !t.RTL && !t.Touch {
 		return material.List(t.Theme, l).Layout(gtx, n, el)
@@ -372,7 +377,7 @@ func (t *Theme) List(gtx layout.Context, l *widget.List, n int, el layout.ListEl
 
 // scrollBarW is the width (px) List keeps free for its bar.
 func (t *Theme) scrollBarW(gtx layout.Context) int {
-	if t.Touch {
+	if t.Touch || t.NoBars {
 		return 0
 	}
 	return gtx.Dp(material.Scrollbar(t.Theme, nil).Width())

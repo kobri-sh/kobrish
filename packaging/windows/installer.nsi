@@ -115,6 +115,7 @@ SectionEnd
   Delete "${DIR}\vault.bin"
   Delete "${DIR}\prefs.json"
   Delete "${DIR}\vault.lock"
+  Delete "${DIR}\session.lock"
   Delete "${DIR}\.tmp-*"
   RMDir "${DIR}"
 !macroend

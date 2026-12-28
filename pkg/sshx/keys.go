@@ -80,6 +80,21 @@ func ParseSigner(privPEM, passphrase string) (ssh.Signer, error) {
 	return s, err
 }
 
+// PeekKey tells what can be known of a private key without its passphrase.
+// locked: it needs one, and info may then be empty (old formats hide all).
+func PeekKey(privPEM string) (info KeyInfo, locked bool, err error) {
+	info, err = InspectKey(privPEM, "", "")
+	if err != ErrPassphraseNeeded {
+		return info, false, err
+	}
+	_, err = ssh.ParseRawPrivateKey([]byte(strings.TrimSpace(privPEM) + "\n"))
+	var pe *ssh.PassphraseMissingError
+	if errors.As(err, &pe) && pe.PublicKey != nil {
+		info = KeyInfo{Type: pe.PublicKey.Type(), Fingerprint: ssh.FingerprintSHA256(pe.PublicKey)}
+	}
+	return info, true, nil
+}
+
 // InspectKey validates a private key and returns its public information.
 func InspectKey(privPEM, passphrase, comment string) (KeyInfo, error) {
 	s, err := ParseSigner(privPEM, passphrase)
@@ -95,11 +110,14 @@ func InspectKey(privPEM, passphrase, comment string) (KeyInfo, error) {
 }
 
 // InstallKeyCommand returns a shell command that appends an authorized_keys
-// line idempotently (the ssh-copy-id equivalent).
+// line idempotently (the ssh-copy-id equivalent). A file whose last line has no
+// end gets one first, or the new key would ruin the last one.
 func InstallKeyCommand(authorized string) string {
 	q := shellQuote(strings.TrimSpace(authorized))
 	return `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && ` +
-		`(grep -qxF ` + q + ` ~/.ssh/authorized_keys || printf '%s\n' ` + q + ` >> ~/.ssh/authorized_keys)`
+		`(grep -qxF ` + q + ` ~/.ssh/authorized_keys || ` +
+		`{ if [ -n "$(tail -c 1 ~/.ssh/authorized_keys)" ]; then echo >> ~/.ssh/authorized_keys; fi; ` +
+		`printf '%s\n' ` + q + ` >> ~/.ssh/authorized_keys; })`
 }
 
 // ShellQuote single-quotes s for POSIX shells.

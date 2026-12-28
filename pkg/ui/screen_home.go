@@ -53,8 +53,6 @@ func (u *UI) layoutPage(gtx C, p Page) D {
 		return u.keysScr.Layout(gtx, u)
 	case PageTunnels:
 		return u.tunScr.Layout(gtx, u)
-	case PageFavorites:
-		return u.favScr.Layout(gtx, u)
 	case PageTransfers:
 		return u.xferScr.Layout(gtx, u)
 	case PageSettings:
@@ -143,9 +141,7 @@ func (u *UI) drawerMenu() {
 	m.Items = []MenuItem{
 		{Icon: icKey, Label: i18n.T("nav.keys"), Action: func() { u.navigate(PageKeys) }},
 		{Icon: icSwap, Label: i18n.T("nav.tunnels"), Action: func() { u.navigate(PageTunnels) }},
-		{Icon: icStar, Label: i18n.T("nav.favorites"), Action: func() { u.navigate(PageFavorites) }},
 		{Icon: icHistory, Label: i18n.T("nav.transfers"), Action: func() { u.navigate(PageTransfers) }},
-		{Icon: icTerminal, Label: i18n.T("nav.terminals"), Action: u.openTerminalPage},
 		{Icon: icLock, Label: i18n.T("action.lock"), Action: u.lock},
 	}
 	u.openModal(m)
@@ -164,20 +160,15 @@ func drawIconW(ic Icon, size unit.Dp) Icon { return iconW{ic, size} }
 
 type homeScreen struct {
 	bar       appBarState
-	tabs      [2]widget.Clickable
-	tab       int
 	tiles     [4]widget.Clickable
 	searchBtn widget.Clickable
-	setBtn    widget.Clickable
 	fab       widget.Clickable
-	viewAll   widget.Clickable
 	addBtn    widget.Clickable
 	list      widget.List
 	search    *Field
 	searching bool
 	hosts     map[string]*hostRowW
 	cats      catState
-	xfers     widgetClicks
 }
 
 type hostRowW struct {
@@ -198,35 +189,37 @@ func (h *homeScreen) hostRow(id string) *hostRowW {
 	return r
 }
 
+func (h *homeScreen) openSearch() {
+	if h.search == nil {
+		h.search = newField("", true)
+	}
+	h.search.Hint = i18n.T("home.searchhosts")
+	h.searching = true
+}
+
+func (h *homeScreen) closeSearch() {
+	h.searching = false
+	if h.search != nil {
+		h.search.Editor.SetText("")
+	}
+}
+
 func (h *homeScreen) Layout(gtx C, u *UI) D {
 	th := u.th
-	for i := range h.tabs {
-		if h.tabs[i].Clicked(gtx) {
-			h.tab = i
-		}
-	}
 	if h.searchBtn.Clicked(gtx) {
-		h.searching = !h.searching
-		if h.search == nil {
-			h.search = newField("", true)
-		}
-		h.search.Hint = i18n.T("home.searchhosts")
 		if h.searching {
-			h.tab = 1
+			h.closeSearch()
 		} else {
-			h.search.Editor.SetText("")
+			h.openSearch()
 		}
 	}
-	if h.setBtn.Clicked(gtx) {
-		u.navigateRoot(PageSettings)
+	if u.tabsOnTop() { // the magnifier up there finds servers too
+		h.closeSearch()
 	}
 	if h.fab.Clicked(gtx) || h.addBtn.Clicked(gtx) {
 		u.startNewHost()
 	}
-	if h.viewAll.Clicked(gtx) {
-		u.navigate(PageTransfers)
-	}
-	for i, act := range []func(){u.openTerminalPage, func() { u.navigate(PageKeys) }, func() { u.navigate(PageTunnels) }, func() { u.navigate(PageFavorites) }} {
+	for i, act := range []func(){u.openTerminalPage, func() { u.navigate(PageKeys) }, func() { u.navigate(PageTunnels) }, func() { u.navigate(PageTransfers) }} {
 		if h.tiles[i].Clicked(gtx) {
 			act()
 		}
@@ -245,8 +238,17 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 					if len(chosen) > 0 {
 						return u.hostSelTop(gtx, chosen)
 					}
-					return u.appBar(gtx, &h.bar, false, i18n.T("app.name"), "",
-						barAction{&h.searchBtn, icSearch}, barAction{&h.setBtn, icSettings})
+					var find []barAction
+					if !u.tabsOnTop() {
+						find = append(find, barAction{&h.searchBtn, icSearch})
+					}
+					return u.appBar(gtx, &h.bar, false, i18n.T("app.name"), "", find...)
+				}),
+				rigid(func(gtx C) D {
+					if len(u.sessions) == 0 || u.tabsOnTop() {
+						return D{}
+					}
+					return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return u.serverStrip(gtx, false) })
 				}),
 				flexed(1, func(gtx C) D {
 					h.list.Axis = layout.Vertical
@@ -263,7 +265,7 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 		}),
 		layout.Stacked(func(gtx C) D { return D{Size: gtx.Constraints.Max} }),
 		layout.Expanded(func(gtx C) D {
-			if len(chosen) > 0 {
+			if len(chosen) > 0 || u.class != compact { // "Add Server" is in the bar at the side
 				return D{}
 			}
 			return th.Corner().Layout(gtx, func(gtx C) D {
@@ -278,104 +280,27 @@ func (h *homeScreen) items(u *UI) []layout.Widget {
 	var out []layout.Widget
 	if h.searching && h.search != nil {
 		out = append(out, func(gtx C) D {
-			return layout.Inset{Top: 4, Bottom: 8}.Layout(gtx, func(gtx C) D { return h.search.Layout(gtx, th) })
+			return layout.Inset{Top: 10, Bottom: 8}.Layout(gtx, func(gtx C) D { return h.search.Layout(gtx, th) })
 		})
 	}
-	out = append(out, func(gtx C) D {
-		return layout.Inset{Top: 6, Bottom: 14}.Layout(gtx, func(gtx C) D {
-			return segmented(gtx, th, h.tabs[:], []string{i18n.T("home.recent"), i18n.T("home.servers")}, h.tab)
-		})
-	})
-	if h.tab == 1 {
-		return append(out, h.serverItems(u)...)
-	}
-	// Quick tiles.
-	out = append(out, func(gtx C) D {
-		labels := []string{i18n.T("tile.terminal"), i18n.T("tile.keys"), i18n.T("tile.tunnel"), i18n.T("tile.favorites")}
-		ics := []Icon{icTerminalRaw, icKey, icSwap, icStarBorder}
-		cols := [][3]color.NRGBA{th.P.TileTerm, th.P.TileKeys, th.P.TileTunnel, th.P.TileFav}
-		children := make([]layout.FlexChild, 0, 7)
-		for i := range labels {
-			i := i
-			if i > 0 {
-				children = append(children, spacerW(10))
+	// Quick tiles, on phones: elsewhere the bar at the side has them.
+	if u.class == compact && !h.searching {
+		out = append(out, func(gtx C) D {
+			labels := []string{i18n.T("tile.terminal"), i18n.T("tile.keys"), i18n.T("tile.tunnel"), i18n.T("tile.transfers")}
+			ics := []Icon{icTerminalRaw, icKey, icSwap, icHistory}
+			cols := [][3]color.NRGBA{th.P.TileTerm, th.P.TileKeys, th.P.TileTunnel, th.P.TileXfer}
+			children := make([]layout.FlexChild, 0, 7)
+			for i := range labels {
+				i := i
+				if i > 0 {
+					children = append(children, spacerW(10))
+				}
+				children = append(children, flexed(1, func(gtx C) D { return tile(gtx, th, &h.tiles[i], ics[i], labels[i], cols[i]) }))
 			}
-			children = append(children, flexed(1, func(gtx C) D { return tile(gtx, th, &h.tiles[i], ics[i], labels[i], cols[i]) }))
-		}
-		return th.Row(gtx, layout.Start, children...)
-	})
-	if len(u.data.Hosts) == 0 && len(u.sessions) == 0 {
-		// First run: point at the one thing to do instead of empty sections.
-		out = append(out, func(gtx C) D {
-			return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {
-				return card(gtx, th, func(gtx C) D {
-					return layout.UniformInset(16).Layout(gtx, func(gtx C) D {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return emptyState(gtx, th, icServer, i18n.T("hosts.empty"), i18n.T("hosts.emptyhint"), &h.addBtn, i18n.T("hosts.add"))
-					})
-				})
-			})
-		})
-		return out
-	}
-	// Active sessions.
-	out = append(out, func(gtx C) D {
-		return sectionHeader(gtx, th, i18n.F("home.active", len(u.sessions)), "", nil)
-	})
-	if len(u.sessions) == 0 {
-		out = append(out, func(gtx C) D {
-			return card(gtx, th, func(gtx C) D {
-				return layout.UniformInset(16).Layout(gtx, func(gtx C) D {
-					return Fill(gtx, func(gtx C) D { return th.Wrap(gtx, 14, i18n.T("home.nosessions"), th.P.TextSec) })
-				})
-			})
+			return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return th.Row(gtx, layout.Start, children...) })
 		})
 	}
-	inSession := map[string]bool{}
-	for _, s := range u.sessions {
-		s := s
-		inSession[s.Host.ID] = true
-		out = append(out, func(gtx C) D {
-			return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return u.sessionCard(gtx, s) })
-		})
-	}
-	// Recent servers not already open, as one-tap connects.
-	var recent []storeHost
-	for _, host := range u.data.RecentHosts() {
-		if !inSession[host.ID] && len(recent) < 4 {
-			recent = append(recent, host)
-		}
-	}
-	if len(recent) > 0 {
-		out = append(out, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("home.recent"), "", nil) })
-	}
-	for _, host := range recent {
-		host := host
-		out = append(out, func(gtx C) D {
-			return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return u.hostCard(gtx, h.hostRow(host.ID), host) })
-		})
-	}
-	// Recent transfers.
-	out = append(out, func(gtx C) D {
-		return sectionHeader(gtx, th, i18n.T("home.transfers"), i18n.T("home.viewall"), &h.viewAll)
-	})
-	recs := u.data.Transfers
-	if len(recs) > 6 {
-		recs = recs[:6]
-	}
-	if len(recs) == 0 {
-		out = append(out, func(gtx C) D {
-			return th.Inset(4, 4, 8, 0).Layout(gtx, func(gtx C) D {
-				return Fill(gtx, func(gtx C) D { return th.Wrap(gtx, 14, i18n.T("home.notransfers"), th.P.TextMuted) })
-			})
-		})
-	}
-	for i, r := range recs {
-		i, r := i, r
-		out = append(out, func(gtx C) D { return u.transferRecordRow(gtx, h.xfers.at(i), r) })
-	}
-	out = append(out, func(gtx C) D { return layout.Spacer{Height: 96}.Layout(gtx) })
-	return out
+	return append(out, h.serverItems(u)...)
 }
 
 // servers are the saved servers that match the search, in the order they are
@@ -392,11 +317,7 @@ func (h *homeScreen) servers(u *UI) []store.Host {
 // groups are the servers by category; searching says a search narrows them.
 func (h *homeScreen) groups(u *UI) (groups []catGroup, searching bool) {
 	q := ""
-	if u.class == expanded {
-		if f := u.shell.search; f != nil {
-			q = f.Text()
-		}
-	} else if h.searching && h.search != nil {
+	if h.searching && h.search != nil {
 		q = h.search.Text()
 	}
 	var out []store.Host
@@ -423,6 +344,9 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 			gtx.Constraints.Min.Y = gtx.Dp(360)
 			return emptyState(gtx, th, icSearch, i18n.T("hosts.nomatch"), "", nil, "")
 		})
+	}
+	if !searching {
+		out = append(out, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("home.servers"), "", nil) })
 	}
 	out = append(out, h.cats.groupItems(u, groups, !searching, func(gtx C, host store.Host) D {
 		return u.hostCard(gtx, h.hostRow(host.ID), host)
@@ -471,7 +395,7 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 										if !host.Favorite {
 											return D{}
 										}
-										return th.Inset(0, 0, 0, 6).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icStar, 16, th.P.TileFav[2]) })
+										return th.Inset(0, 0, 0, 6).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icStar, 16, th.P.TileXfer[2]) })
 									}),
 									rigid(func(gtx C) D {
 										i := slices.IndexFunc(u.sessions, func(s *Session) bool { return s.Host.ID == host.ID })
@@ -558,7 +482,8 @@ func (u *UI) hostMenu(host store.Host) {
 	u.openModal(m)
 }
 
-// favItem is the icon and label of a menu item that changes a favorite.
+// favItem is the icon and label of a menu item that keeps a server at the top
+// of its list (Host.Favorite) or no longer.
 func favItem(is bool) (Icon, string) {
 	if is {
 		return icStar, i18n.T("hosts.unfavorite")
@@ -566,7 +491,7 @@ func favItem(is bool) (Icon, string) {
 	return icStarBorder, i18n.T("hosts.favorite")
 }
 
-// setFavorite puts a saved server on the Favorites page or takes it off.
+// setFavorite puts a saved server before the others or back among them.
 func (u *UI) setFavorite(id string, fav bool) {
 	h, ok := u.data.Host(id)
 	if !ok {
@@ -576,118 +501,9 @@ func (u *UI) setFavorite(id string, fav bool) {
 	edited.Favorite = fav
 	u.data.EditHost(h, edited)
 	u.save()
-	if fav {
-		u.toastMsg(i18n.F("fav.added", h.Title()))
-	}
 }
 
-// sessionCard is an "Active Sessions" row from the mockup.
-func (u *UI) sessionCard(gtx C, s *Session) D {
-	th := u.th
-	if s.open.Clicked(gtx) {
-		u.active = s
-		if s.State == sFailed || s.State == sClosed {
-			s.reopen()
-		}
-		u.navigateRoot(PageFiles)
-	}
-	if s.termBtn.Clicked(gtx) {
-		u.active = s
-		if s.connected() {
-			if len(s.Terms) == 0 {
-				dir := ""
-				if s.Remote != nil {
-					dir = s.Remote.Path
-				}
-				s.showShell(dir)
-			} else {
-				u.showTerminal()
-			}
-		}
-	}
-	if s.closeBtn.Clicked(gtx) {
-		u.askClose(s)
-	}
-	if s.editBtn.Clicked(gtx) {
-		u.editSession(s)
-	}
-	host, saved := u.data.Host(s.Host.ID)
-	if s.favBtn.Clicked(gtx) {
-		u.setFavorite(host.ID, !host.Favorite)
-		host, saved = u.data.Host(s.Host.ID)
-	}
-	if right := rightClicked(gtx, &s.cardCtx); (s.menuBtn.Clicked(gtx) || right) && saved {
-		u.hostMenu(host)
-	}
-	body := func(gtx C) D {
-		return card(gtx, th, func(gtx C) D {
-			return th.Inset(14, 6, 14, 16).Layout(gtx, func(gtx C) D {
-				return th.Row(gtx, layout.Middle,
-					flexed(1, func(gtx C) D {
-						return th.Col(gtx,
-							rigid(func(gtx C) D {
-								return th.Row(gtx, layout.Middle,
-									rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 10) }),
-									spacerW(10),
-									rigid(func(gtx C) D { return th.Text(gtx, 17, s.Host.Title(), th.P.Text, true) }),
-									rigid(func(gtx C) D { return criticalMark(gtx, th, u.critical(s)) }),
-								)
-							}),
-							spacerH(4),
-							rigid(func(gtx C) D {
-								sub := s.Host.Label()
-								switch s.State {
-								case sConnected:
-									parts := []string{sub, i18n.F("conn.latency", ms(s.Conn.Latency()))}
-									if s.Remote != nil {
-										parts = append(parts, s.Remote.Path)
-									}
-									sub = i18n.Dots(parts...)
-								case sConnecting:
-									sub = i18n.Dots(sub, i18n.T("conn.connecting"))
-								default:
-									msg := s.Err
-									if msg == "" {
-										msg = i18n.T("conn.disconnected")
-									}
-									sub = i18n.Dots(sub, i18n.Keep(msg)+" — "+i18n.T("conn.tapreconnect"))
-								}
-								return th.Text(gtx, 13, sub, th.P.TextSec, false)
-							}),
-						)
-					}),
-					rigid(func(gtx C) D {
-						if !saved {
-							return D{}
-						}
-						if s.State == sFailed || s.State == sClosed { // the form has the star too
-							return tipButton(gtx, th, &s.editBtn, icEdit, 24, 44, th.P.TextSec, i18n.T("action.edit"))
-						}
-						if host.Favorite {
-							return tipButton(gtx, th, &s.favBtn, icStar, 24, 44, th.P.TileFav[2], i18n.T("tip.unfav"))
-						}
-						return tipButton(gtx, th, &s.favBtn, icStarBorder, 24, 44, th.P.TextSec, i18n.T("tip.fav"))
-					}),
-					rigid(func(gtx C) D {
-						if s.connected() {
-							return tipButton(gtx, th, &s.termBtn, icTerminal, 24, 44, th.P.TextSec, i18n.T("tip.terminal"))
-						}
-						return tipButton(gtx, th, &s.closeBtn, icClose, 24, 44, th.P.TextSec, i18n.T("action.close"))
-					}),
-					rigid(func(gtx C) D {
-						if !saved || !s.connected() {
-							return D{}
-						}
-						return tipButton(gtx, th, &s.menuBtn, icMore, 24, 44, th.P.TextSec, i18n.T("tip.more"))
-					}),
-				)
-			})
-		})
-	}
-	return contextArea(gtx, &s.cardCtx, func(gtx C) D { return pressable(gtx, th, &s.open, 16, body) })
-}
-
-// transferRecordRow is a "Recent SFTP Transfers" item.
+// transferRecordRow is an item of the transfers page.
 func (u *UI) transferRecordRow(gtx C, click *widget.Clickable, r store.TransferRecord) D {
 	th := u.th
 	kind, _ := sftpx.Classify(r.Name, 0, false)

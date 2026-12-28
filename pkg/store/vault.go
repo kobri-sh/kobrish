@@ -199,6 +199,7 @@ func Remove(dir string) error {
 			return err
 		}
 	}
+	os.Remove(filepath.Join(dir, sessionFile)) // stays on Windows while another window runs
 	lock := filepath.Join(dir, lockFile)
 	os.Remove(lock) // lockDir notices when it waited for a deleted file
 	unlock()

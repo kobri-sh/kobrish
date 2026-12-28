@@ -45,6 +45,25 @@ func lockDir(dir string) (unlock func(), err error) {
 	}
 }
 
+// sessionFile is locked by the window that keeps Data.Open, for as long as it
+// runs. The system lets go of it if the app is killed.
+const sessionFile = "session.lock"
+
+// ClaimSession makes this window the one that goes back to what was open and
+// keeps note of it. A second window gets false: it would open the same servers
+// again.
+func ClaimSession(dir string) (release func(), ok bool) {
+	f, err := os.OpenFile(filepath.Join(dir, sessionFile), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return func() {}, true
+	}
+	if errors.Is(tryLock(f), errLocked) {
+		f.Close()
+		return nil, false
+	}
+	return func() { f.Close() }, true
+}
+
 // isFile reports whether f is still the file at path: Remove deletes the lock
 // file, and a lock on a deleted file protects nothing.
 func isFile(f *os.File, path string) bool {

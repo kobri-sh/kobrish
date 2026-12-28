@@ -332,7 +332,7 @@ func tile(gtx C, th *Theme, click *widget.Clickable, ic Icon, label string, col 
 	return pressable(gtx, th, click, 16, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return box(gtx, 16, col[0], col[1], func(gtx C) D {
-			return layout.UniformInset(10).Layout(gtx, func(gtx C) D {
+			return layout.Inset{Top: 10, Bottom: 10, Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 					rigid(func(gtx C) D {
 						return layout.Center.Layout(gtx, func(gtx C) D {
@@ -475,18 +475,36 @@ func checkbox(gtx C, th *Theme, click *widget.Clickable, checked bool) D {
 		gtx.Constraints = layout.Exact(image.Pt(t, t))
 		pointer.CursorPointer.Add(gtx.Ops)
 		focusRing(gtx, th, click, image.Pt(t, t), 8)
-		return layout.Center.Layout(gtx, func(gtx C) D {
-			s := gtx.Dp(20)
-			r := image.Rect(0, 0, s, s)
-			if checked {
-				fillRRect(gtx, r, gtx.Dp(4), th.P.Primary)
-				gtx.Constraints = layout.Exact(image.Pt(s, s))
-				return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, icCheck, 16, th.P.OnPrimary) })
-			}
-			strokeRRect(gtx, r.Inset(gtx.Dp(1)), gtx.Dp(4), float32(gtx.Dp(2)), th.P.TextMuted)
-			return D{Size: image.Pt(s, s)}
+		return layout.Center.Layout(gtx, func(gtx C) D { return checkMark(gtx, th, checked) })
+	})
+}
+
+// checkRow is a checkbox with its label; all of it can be clicked.
+func checkRow(gtx C, th *Theme, b *widget.Bool, label string) D {
+	b.Update(gtx)
+	return b.Layout(gtx, func(gtx C) D {
+		pointer.CursorPointer.Add(gtx.Ops)
+		return th.Inset(6, 0, 10, 0).Layout(gtx, func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				rigid(func(gtx C) D { return checkMark(gtx, th, b.Value) }), spacerW(10),
+				flexed(1, func(gtx C) D {
+					return Fill(gtx, func(gtx C) D { return th.Wrap(gtx, 14, label, th.P.Text) })
+				}),
+			)
 		})
 	})
+}
+
+func checkMark(gtx C, th *Theme, checked bool) D {
+	s := gtx.Dp(20)
+	r := image.Rect(0, 0, s, s)
+	if checked {
+		fillRRect(gtx, r, gtx.Dp(4), th.P.Primary)
+		gtx.Constraints = layout.Exact(image.Pt(s, s))
+		return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, icCheck, 16, th.P.OnPrimary) })
+	}
+	strokeRRect(gtx, r.Inset(gtx.Dp(1)), gtx.Dp(4), float32(gtx.Dp(2)), th.P.TextMuted)
+	return D{Size: image.Pt(s, s)}
 }
 
 func toggle(gtx C, th *Theme, b *widget.Bool) D {
@@ -554,10 +572,16 @@ func emptyStateBtn(gtx C, th *Theme, ic Icon, title, hint string, click *widget.
 						return D{}
 					}
 					row := []layout.FlexChild{rigid(func(gtx C) D { return button(gtx, th, click, btnFilled, btnIcon, action) })}
-					for _, w := range more {
+					var below []layout.FlexChild
+					for i, w := range more {
+						if i > 0 && gtx.Constraints.Max.X < gtx.Dp(360) { // a phone has room for two in a row
+							below = append(below, spacerH(10), rigid(w))
+							continue
+						}
 						row = append(row, spacerW(10), rigid(w))
 					}
-					return th.Row(gtx, layout.Middle, row...)
+					rows := append([]layout.FlexChild{rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, row...) })}, below...)
+					return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, rows...)
 				}),
 			)
 		})

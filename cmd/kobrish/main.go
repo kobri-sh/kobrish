@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"gioui.org/app"
 	"gioui.org/unit"
@@ -42,6 +43,7 @@ func run(w *app.Window) error {
 		SystemLanguage: sysprefs.Languages,
 		SystemDark:     sysprefs.Dark,
 		WatchDark:      sysprefs.WatchDark,
+		OwnTitle:       runtime.GOOS != "darwin", // there the buttons would be missing
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		plat.SSHDir = filepath.Join(home, ".ssh")

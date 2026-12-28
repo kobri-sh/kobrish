@@ -35,10 +35,11 @@ func TestAskPassword(t *testing.T) {
 					}
 				})
 			}
+			saved := ""
 			dial := func(answers ...string) (asked []bool, err error) {
 				confirms := 0
 				cfg := cfgFor(s, &memKnown{m: map[string][2]string{}}, &confirms)
-				cfg.Password = ""
+				cfg.Password = saved
 				cfg.AskPassword = func(again bool) (string, bool) {
 					if confirms != 1 {
 						t.Error("asked before the server's key was accepted")
@@ -70,6 +71,14 @@ func TestAskPassword(t *testing.T) {
 			}
 			if asked, err := dial("a", "b", "c", "d"); err == nil || errors.Is(err, sshx.ErrNoPassword) || len(asked) != 3 {
 				t.Errorf("always wrong: %v %v", asked, err)
+			}
+			saved = "old"
+			if asked, err := dial("wrong", s.Password); err != nil || fmt.Sprint(asked) != "[false true]" {
+				t.Errorf("saved one refused: %v %v", asked, err)
+			}
+			saved = s.Password
+			if asked, err := dial(); err != nil || len(asked) != 0 {
+				t.Errorf("saved one right: %v %v", asked, err)
 			}
 		})
 	}

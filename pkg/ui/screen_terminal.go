@@ -24,6 +24,7 @@ import (
 type terminalScreen struct {
 	servers                                                        widget.Clickable
 	back, files, ports, more, addTab, pick, kb, paste, retry, edit widget.Clickable
+	closeBtn                                                       widget.Clickable
 	dockAdd, dockHide                                              widget.Clickable
 	dockOpen                                                       widget.Clickable
 	dockPos, dockMaxBtn                                            widget.Clickable
@@ -74,9 +75,7 @@ func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 		u.goBack()
 	}
 	if ts.pick.Clicked(gtx) {
-		u.pickHost(i18n.T("term.pickhost"), func(h storeHost) {
-			u.connect(h, func(s *Session) { s.openTerminal("", true) })
-		})
+		u.openConnect(u.connectTerminal)
 	}
 	if ts.retry.Clicked(gtx) && s != nil {
 		s.reopen()
@@ -84,12 +83,20 @@ func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 	if ts.edit.Clicked(gtx) {
 		u.editSession(s)
 	}
+	if ts.closeBtn.Clicked(gtx) && s != nil {
+		u.askClose(s)
+		s = u.active
+	}
+	// The other servers are a tap away where that leaves the text enough lines:
+	// not with the keyboard open.
+	strip := len(u.sessions) > 1 && !u.tabsOnTop() && gtx.Constraints.Max.Y >= gtx.Dp(520)
 	if s == nil || len(s.Terms) == 0 {
 		if s != nil && s.connected() && ts.addTab.Clicked(gtx) {
 			s.openTerminal("", true)
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			rigid(func(gtx C) D { return ts.header(gtx, u, s) }),
+			rigid(func(gtx C) D { return ts.header(gtx, u, s, strip) }),
+			rigid(func(gtx C) D { return ts.serverTabs(gtx, u, strip) }),
 			flexed(1, func(gtx C) D {
 				return layout.Center.Layout(gtx, func(gtx C) D {
 					return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
@@ -118,6 +125,11 @@ func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 											return darkButtonOn(gtx, th, &ts.edit, p.TermChromeBorder, p.TermChromeText, icEdit, i18n.T("action.edit"))
 										})
 									}),
+									rigid(func(gtx C) D {
+										return th.Inset(0, 0, 0, 10).Layout(gtx, func(gtx C) D {
+											return tipButton(gtx, th, &ts.closeBtn, icClose, 22, 44, p.TermChromeText, i18n.T("action.close"))
+										})
+									}),
 								)
 							}
 							return darkButton(gtx, th, &ts.pick, icServer, i18n.T("term.pickhost"))
@@ -143,10 +155,11 @@ func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 		})
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		unless(textOnly, func(gtx C) D { return ts.header(gtx, u, s) }),
+		unless(textOnly, func(gtx C) D { return ts.header(gtx, u, s, strip) }),
+		unless(textOnly, func(gtx C) D { return ts.serverTabs(gtx, u, strip) }),
 		unless(textOnly, func(gtx C) D { return ts.tabs(gtx, u, s) }),
 		unless(noStats || !s.connected(), func(gtx C) D { return ts.statsStrip(gtx, u, s) }),
-		flexed(1, func(gtx C) D { return u.layoutTerm(gtx, t) }),
+		flexed(1, func(gtx C) D { return u.layoutTerms(gtx, s) }),
 		rigid(func(gtx C) D { return ts.lostBar(gtx, u, s) }),
 		rigid(func(gtx C) D {
 			if !showKeys || !s.connected() {
@@ -236,7 +249,7 @@ func (u *UI) termStyle() term.Style {
 	if u.data != nil && u.data.Settings.TermFontSize > 0 {
 		size = unit.Sp(u.data.Settings.TermFontSize)
 	}
-	return term.Style{Shaper: u.th.Shaper, Face: u.th.Mono, TextSize: size, Colors: u.termColors(), Padding: 10}
+	return term.Style{Shaper: u.th.Shaper, Face: u.th.Mono, TextSize: size, Colors: u.termColors(), Padding: 10, NoBar: u.th.NoBars}
 }
 
 func (u *UI) layoutTerm(gtx C, t *term.Terminal) D {
@@ -270,9 +283,22 @@ func (u *UI) layoutTerm(gtx C, t *term.Terminal) D {
 	return dims
 }
 
-func (ts *terminalScreen) header(gtx C, u *UI, s *Session) D {
+// serverTabs are the open servers under the page's header.
+func (ts *terminalScreen) serverTabs(gtx C, u *UI, strip bool) D {
+	if !strip {
+		return D{}
+	}
+	m := op.Record(gtx.Ops)
+	d := u.serverStrip(gtx, true)
+	call := m.Stop()
+	fill(gtx, image.Rectangle{Max: d.Size}, u.th.P.TermChrome)
+	call.Add(gtx.Ops)
+	return d
+}
+
+func (ts *terminalScreen) header(gtx C, u *UI, s *Session, strip bool) D {
 	th := u.th
-	many := len(u.sessions) > 1
+	many := len(u.sessions) > 1 && !strip && !u.tabsOnTop() // the name leads to the others
 	if ts.servers.Clicked(gtx) {
 		u.openSwitcher(swAll)
 	}
@@ -403,7 +429,9 @@ func darkButtonOn(gtx C, th *Theme, click *widget.Clickable, bg, fg color.NRGBA,
 func (ts *terminalScreen) tabs(gtx C, u *UI, s *Session) D {
 	th := u.th
 	p := th.P
-	for i, tab := range s.Terms {
+	groups := s.groups()
+	for _, g := range groups {
+		tab := g.chip()
 		// Holding a tab (touch) opens its menu.
 		if tab.sel.Pressed() && !tab.held {
 			if h := tab.sel.History(); len(h) > 0 {
@@ -423,8 +451,8 @@ func (ts *terminalScreen) tabs(gtx C, u *UI, s *Session) D {
 				tab.held = false
 				continue
 			}
-			s.ActiveTerm = i
-			tab.t.RequestFocus(false)
+			s.setFront(g.front)
+			g.front.t.RequestFocus(false)
 			if !th.Touch && gtx.Now.Sub(tab.lastTap) < doubleClick {
 				tab.lastTap = time.Time{}
 				u.renameTab(s, tab)
@@ -438,33 +466,33 @@ func (ts *terminalScreen) tabs(gtx C, u *UI, s *Session) D {
 			tab.held = false
 		}
 		if rightClicked(gtx, &tab.ctx) {
-			s.ActiveTerm = i
+			s.setFront(g.front)
 			u.tabMenu(s, tab)
 		}
 		if tab.cls.Clicked(gtx) {
-			s.closeTerm(i)
+			s.closeGroup(g)
 			return D{}
 		}
 	}
 	fill(gtx, image.Rect(0, 0, gtx.Constraints.Max.X, gtx.Dp(52)), p.TermChrome)
 	return layout.Inset{Top: 2, Bottom: 8}.Layout(gtx, func(gtx C) D {
-		n := len(s.Terms) + 1
+		n := len(groups) + 1
 		return th.HList(gtx, &ts.tabList, n, func(gtx C, i int) D {
 			l := unit.Dp(0)
 			if i == 0 {
 				l = 10
 			}
 			return layout.Inset{Left: l, Right: 8}.Layout(gtx, func(gtx C) D {
-				if i == len(s.Terms) {
+				if i == len(groups) {
 					return pressable(gtx, th, &ts.addTab, 10, func(gtx C) D {
 						return box(gtx, 10, color.NRGBA{}, p.TermChromeBorder, func(gtx C) D {
 							return layout.UniformInset(8).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icAdd, 20, p.TermChromeMuted) })
 						})
 					})
 				}
-				tab := s.Terms[i]
+				tab := groups[i].chip()
 				return contextArea(gtx, &tab.ctx, func(gtx C) D {
-					return termTabChip(gtx, th, tab, s.tabLabel(tab), i == s.ActiveTerm)
+					return termTabChip(gtx, th, tab, s.tabLabel(tab), groups[i] == s.frontGroup())
 				})
 			})
 		})
@@ -772,7 +800,7 @@ func (u *UI) layoutTermDock(gtx C) D {
 					if s != nil {
 						name := s.Host.Title()
 						if len(s.Terms) > 0 {
-							name = s.tabLabel(s.Terms[s.ActiveTerm])
+							name = s.tabLabel(s.frontGroup().chip())
 						}
 						title = i18n.F("dock.title", name)
 					}
@@ -810,7 +838,7 @@ func (u *UI) layoutTermDock(gtx C) D {
 				})
 			}),
 			rigid(func(gtx C) D {
-				if s == nil || len(s.Terms) < 2 {
+				if s == nil || len(s.groups()) < 2 {
 					return D{}
 				}
 				return ts.tabs(gtx, u, s)
@@ -828,7 +856,7 @@ func (u *UI) layoutTermDock(gtx C) D {
 						return th.Text(gtx, 13, i18n.T("dock.hint"), p.TermChromeMuted, false)
 					})
 				}
-				return u.layoutTerm(gtx, t)
+				return u.layoutTerms(gtx, s)
 			}),
 			rigid(func(gtx C) D {
 				if t == nil {
@@ -851,8 +879,8 @@ func (u *UI) tabMenu(s *Session, tab *termTab) {
 	u.openModal(&Menu{Title: s.tabLabel(tab), Items: []MenuItem{
 		{Icon: icRename, Label: i18n.T("term.renametab"), Action: func() { u.renameTab(s, tab) }},
 		{Icon: icClose, Label: i18n.T("term.closetab"), Action: func() {
-			if i := slices.Index(s.Terms, tab); i >= 0 {
-				s.closeTerm(i)
+			if slices.Contains(s.Terms, tab) {
+				s.closeGroup(tab.in)
 			}
 		}},
 	}})
@@ -871,8 +899,8 @@ func (u *UI) renameTab(s *Session, tab *termTab) {
 			{Label: i18n.T("action.cancel"), Kind: btnText},
 			{Label: i18n.T("action.rename"), Kind: btnFilled, Action: func(*Dialog) bool {
 				tab.name = strings.Join(strings.Fields(f.Text()), " ")
-				if tab.t.Alive() {
-					tab.t.RequestFocus(false)
+				if t := tab.in.front.t; t.Alive() {
+					t.RequestFocus(false)
 				}
 				return true
 			}},

@@ -26,21 +26,21 @@ import (
 func opInvalidate(d time.Duration) op.InvalidateCmd { return op.InvalidateCmd{At: time.Now().Add(d)} }
 
 type settingsScreen struct {
-	bar                                         appBarState
-	list                                        widget.List
-	lang, theme                                 [3]widget.Clickable
-	lockDec, lockInc                            widget.Clickable
-	bgDec, bgInc                                widget.Clickable
-	counts                                      [3]widget.Clickable
-	palette                                     [palLen]widget.Clickable
-	paletteReset                                widget.Clickable
-	fontDec, fontInc, parDec, parInc            widget.Clickable
-	kaDec, kaInc                                widget.Clickable
-	hidden, confirmDel, oneClick, dlAuto        widget.Bool
-	dlDir, changePw, lockNow, knownHosts, about widget.Clickable
-	resetApp, syncRow, proRow, privacy          widget.Clickable
-	updateRow, checkNow                         widget.Clickable
-	updateAuto, bio                             widget.Bool
+	bar                                                                        appBarState
+	list                                                                       widget.List
+	lang, theme                                                                [3]widget.Clickable
+	lockDec, lockInc                                                           widget.Clickable
+	bgDec, bgInc                                                               widget.Clickable
+	counts                                                                     [3]widget.Clickable
+	palette                                                                    [palLen]widget.Clickable
+	paletteReset                                                               widget.Clickable
+	fontDec, fontInc, parDec, parInc                                           widget.Clickable
+	kaDec, kaInc                                                               widget.Clickable
+	hidden, confirmDel, oneClick, dlAuto, reopen, sysTitle, hideRail, hideBars widget.Bool
+	dlDir, changePw, lockNow, knownHosts, about                                widget.Clickable
+	resetApp, syncRow, proRow, privacy                                         widget.Clickable
+	updateRow, checkNow                                                        widget.Clickable
+	updateAuto, bio                                                            widget.Bool
 }
 
 func (s *settingsScreen) Layout(gtx C, u *UI) D {
@@ -169,6 +169,26 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 		st.DownloadAuto = s.dlAuto.Value
 		u.save()
 	}
+	s.sysTitle.Value = u.prefs.SysTitle
+	if s.sysTitle.Update(gtx) {
+		u.prefs.SysTitle = s.sysTitle.Value
+		u.savePrefs()
+	}
+	s.hideRail.Value = u.prefs.HideRail
+	if s.hideRail.Update(gtx) {
+		u.toggleRail()
+	}
+	s.hideBars.Value = u.prefs.HideBars
+	if s.hideBars.Update(gtx) {
+		u.prefs.HideBars = s.hideBars.Value
+		u.savePrefs()
+	}
+	s.reopen.Value = !st.StartFresh
+	if s.reopen.Update(gtx) {
+		st.StartFresh = !s.reopen.Value
+		u.noteOpen()
+		u.save()
+	}
 	if s.dlDir.Clicked(gtx) && u.plat.ChooseFolder != nil {
 		go func() {
 			if dir, err := u.plat.ChooseFolder(); err == nil && dir != "" {
@@ -289,6 +309,14 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 	if u.plat.Mobile {
 		fontSub = ""
 	}
+	var sysTitle, hideRail, hideBars layout.Widget // nil: not here
+	if u.plat.OwnTitle {
+		sysTitle = rowW(i18n.T("set.systitle"), i18n.T("set.systitle.sub"), func(gtx C) D { return toggle(gtx, th, &s.sysTitle) })
+	}
+	if !u.mobile() {
+		hideRail = rowW(i18n.T("set.hiderail"), i18n.F("set.hiderail.sub", keyLabel("Shift+B")), func(gtx C) D { return toggle(gtx, th, &s.hideRail) })
+		hideBars = rowW(i18n.T("set.hidebars"), i18n.T("set.hidebars.sub"), func(gtx C) D { return toggle(gtx, th, &s.hideBars) })
+	}
 	items := []layout.Widget{
 		section(i18n.T("set.appearance")),
 		func(gtx C) D {
@@ -309,6 +337,9 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 				}),
 			)
 		},
+		sysTitle,
+		hideRail,
+		hideBars,
 		section(i18n.T("set.terminal")),
 		rowW(i18n.T("set.fontsize"), fontSub, stepper(&s.fontDec, &s.fontInc, itoa(st.TermFontSize))),
 		func(gtx C) D {
@@ -351,18 +382,16 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 	}
 	items = append(items,
 		section(i18n.T("set.connection")),
+		rowW(i18n.T("set.reopen"), i18n.T("set.reopen.sub"), func(gtx C) D { return toggle(gtx, th, &s.reopen) }),
 		rowW(i18n.T("set.keepalive"), i18n.T("set.keepalive.sub"), stepper(&s.kaDec, &s.kaInc, i18n.F("set.seconds", st.KeepAliveSec))),
 		rowW(i18n.T("set.bgclose"), i18n.T("set.bgclose.sub"), stepperW(&s.bgDec, &s.bgInc, bgLabel, stepVal)),
 		clickRow(&s.knownHosts, i18n.T("set.knownhosts"), i18n.Plural("set.knownhosts.n", len(u.data.KnownHosts))),
 		section(i18n.T("set.sync")),
 		clickRow(&s.syncRow, i18n.T("sync.setup"), u.syncStatus()),
 	)
-	switch title := i18n.T("pro.title"); {
-	case !u.proOffered():
-	case u.plat.ProState().Bought: // the supporter's badge
-		items = append(items, rowW(title, u.proStatus(), func(gtx C) D { return drawIcon(gtx, icStar, 24, th.P.Primary) }))
-	default:
-		items = append(items, clickRow(&s.proRow, title, u.proStatus()))
+	bought := u.proOffered() && u.plat.ProState().Bought
+	if u.proOffered() && !bought { // beside what it unlocks; once bought it goes to the end
+		items = append(items, clickRow(&s.proRow, i18n.T("pro.title"), u.proStatus()))
 	}
 	items = append(items,
 		section(i18n.T("set.security")),
@@ -404,6 +433,10 @@ func (s *settingsScreen) Layout(gtx C, u *UI) D {
 			})
 		},
 	)
+	if bought { // the supporter's badge
+		items = append(items, rowW(i18n.T("pro.title"), u.proStatus(), func(gtx C) D { return drawIcon(gtx, icStar, 24, th.P.Primary) }))
+	}
+	items = slices.DeleteFunc(items, func(w layout.Widget) bool { return w == nil })
 	return u.pageScaffold(gtx, &s.bar, &s.list, i18n.T("nav.settings"), "", items, nil)
 }
 
@@ -522,6 +555,7 @@ type editorScreen struct {
 	orig    string
 	loading bool
 	saving  bool
+	then    func() // once it is saved (saveThen)
 	err     string
 	gen     int
 	menu    editMenu
@@ -533,7 +567,7 @@ type editorScreen struct {
 
 func (es *editorScreen) open(u *UI, b *Browser, e sftpx.Entry) {
 	es.b, es.e, es.err, es.loading = b, e, "", true
-	es.guessed = false
+	es.guessed, es.then = false, nil
 	es.gen++
 	gen := es.gen
 	es.ed, es.cur, es.find.on = widget.Editor{}, editText{}, false
@@ -627,7 +661,7 @@ func (es *editorScreen) Layout(gtx C, u *UI) D {
 func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 	th := u.th
 	if es.saveBtn.Clicked(gtx) && es.dirty() && !es.saving {
-		es.save(u, false)
+		es.saveThen(u, nil)
 	}
 	for {
 		ev, ok := gtx.Event(keyFilterSave())
@@ -635,7 +669,7 @@ func (es *editorScreen) layoutPage(gtx C, u *UI) D {
 			break
 		}
 		if isPress(ev) && es.dirty() && !es.saving {
-			es.save(u, false)
+			es.saveThen(u, nil)
 		}
 	}
 	for { // Shift+Tab still leaves the text

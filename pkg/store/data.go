@@ -161,6 +161,8 @@ type Settings struct {
 	// Categories folded on this device, by ID; NoCategory for the servers
 	// without one.
 	FoldedCats []string `json:"folded_cats,omitempty"`
+	// Don't go back to the servers that were open when the app was closed.
+	StartFresh bool `json:"start_fresh,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }
@@ -178,8 +180,45 @@ type Data struct {
 	Settings   Settings         `json:"settings"`
 	// Sync between devices (sync.go): nil when it isn't set up.
 	Sync *SyncConfig `json:"sync,omitempty"`
+	// What was open on this device, to go back to at the next start; not synced.
+	Open *OpenState `json:"open,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
+}
+
+// OpenState is the servers that were open when the app was last used. It is
+// always written whole, so there is nothing of newer builds to keep in it.
+// Commands and passwords that were typed are never part of it.
+type OpenState struct {
+	Servers []OpenServer `json:"servers,omitempty"` // in the order of the tabs
+	Front   string       `json:"front,omitempty"`   // the ID of the one in front
+	Page    string       `json:"page,omitempty"`    // "files", "terminal" or "" (another)
+}
+
+// OpenServer is one of them, with its folder and terminals.
+type OpenServer struct {
+	Host   string     `json:"host"`
+	Dir    string     `json:"dir,omitempty"`
+	Pinned bool       `json:"pinned,omitempty"`
+	Terms  []OpenTerm `json:"terms,omitempty"`
+	Term   int        `json:"term,omitempty"` // the one in front
+}
+
+// OpenTerm is a terminal tab: its folder and the name the user gave it.
+type OpenTerm struct {
+	Dir  string `json:"dir,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Split is how the tab is divided if it has several shells: the others are
+	// the next len(Split) terminals. The edges from the outermost, those of the
+	// first half before those of the second.
+	Split []OpenSplit `json:"split,omitempty"`
+}
+
+// OpenSplit is an edge between two parts of a terminal tab.
+type OpenSplit struct {
+	Down  bool    `json:"down,omitempty"` // above and below, else side by side
+	At    float32 `json:"at"`             // the first half's share
+	First int     `json:"first"`          // how many shells it has
 }
 
 const maxTransferHistory = 200
@@ -448,6 +487,12 @@ type Prefs struct {
 	WinW   int  `json:"win_w,omitempty"`
 	WinH   int  `json:"win_h,omitempty"`
 	WinMax bool `json:"win_max,omitempty"`
+	// SysTitle leaves the window's title bar to the system (desktop).
+	SysTitle bool `json:"system_title,omitempty"`
+	// HideRail hides the bar at the side until the pointer is at the edge, and
+	// HideBars the scroll bars (desktop).
+	HideRail bool `json:"hide_rail,omitempty"`
+	HideBars bool `json:"hide_scroll_bars,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }

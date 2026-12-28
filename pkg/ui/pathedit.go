@@ -20,6 +20,7 @@ type pathEdit struct {
 	had       bool // had the focus, so losing it cancels
 	busy      bool
 	bar, edit widget.Clickable
+	saved     widget.Clickable // the saved folders
 	ok        widget.Clickable
 }
 
@@ -136,6 +137,9 @@ func (u *UI) pathBar(gtx C, b *Browser) D {
 		b.goBack()
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	if p.saved.Clicked(gtx) {
+		u.savedFolders(b)
+	}
 	if !p.on {
 		if u.class != expanded {
 			gtx.Constraints.Min.Y = gtx.Dp(36) // the same with and without the Back button
@@ -152,6 +156,16 @@ func (u *UI) pathBar(gtx C, b *Browser) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return u.breadcrumbs(gtx, b)
 				})
+			}),
+			rigid(func(gtx C) D {
+				if b.sess == nil { // folders are saved for servers only
+					return D{}
+				}
+				ic, c := icBookmarkBorder, th.P.TextMuted
+				if u.folderSaved(b, b.Path) {
+					ic, c = icBookmark, th.P.Primary
+				}
+				return tipButton(gtx, th, &p.saved, ic, 18, 32, c, i18n.T("fold.title"))
 			}),
 			rigid(func(gtx C) D {
 				return tipButton(gtx, th, &p.edit, icEdit, 16, 32, th.P.TextMuted, i18n.T("tip.typepath"))

@@ -17,9 +17,16 @@ import (
 // desktopEnv is a desktop window connected to the test server.
 func desktopEnv(t *testing.T) (*shotEnv, *Session, int, int) {
 	t.Helper()
+	return deviceEnv(t, false)
+}
+
+// deviceEnv is desktopEnv, or with mobile the same on a phone or tablet. That is
+// chosen before anything runs: goroutines read it.
+func deviceEnv(t *testing.T, mobile bool) (*shotEnv, *Session, int, int) {
+	t.Helper()
 	e, _ := newShotEnv(t, t.TempDir(), "en", "light", 1)
 	u := e.u
-	u.plat.Mobile = false
+	u.plat.Mobile = mobile
 	v, err := store.Open(u.plat.DataDir, "correct horse battery")
 	if err != nil {
 		t.Fatal(err)

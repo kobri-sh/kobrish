@@ -73,17 +73,17 @@ func TestPaneInUse(t *testing.T) {
 	}
 	press(key.NameEscape, 0)
 
-	u.shell.search.Editor.SetText("zzz")
+	press("F", key.ModShortcut)
+	e.router.Queue(key.EditEvent{Text: "zzz"})
 	frame()
 	if s.Remote.query != "" || u.local.query != "zzz" {
 		t.Errorf("search: remote %q, local %q", s.Remote.query, u.local.query)
 	}
-	click(remoteX, y)
-	if s.Remote.query != "zzz" || u.local.query != "" {
-		t.Errorf("search after a click in the server's pane: remote %q, local %q", s.Remote.query, u.local.query)
+	press(key.NameEscape, 0)
+	if u.local.finding || u.local.query != "" || !e.router.Source().Focused(&u.local.keys) {
+		t.Error("Esc doesn't end the search")
 	}
-	u.shell.search.Editor.SetText("")
-	frame()
+	click(remoteX, y)
 	press("L", key.ModShortcut)
 	paths("back in the server's pane", true, false)
 	press(key.NameEscape, 0)

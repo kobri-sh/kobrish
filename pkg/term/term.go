@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"io"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -103,6 +104,7 @@ type Terminal struct {
 	mouseAt   cellPos
 	barDrag   bool
 	barHover  bool
+	noBar     bool // Style.NoBar
 	barGrab   float32
 	blinkAt   time.Time // start of the cursor's blink cycle
 
@@ -151,7 +153,10 @@ const (
 	ZoomOut
 	ZoomReset
 	FullScreen
-	OpenURL // arg: the address
+	SplitRight
+	SplitDown
+	GoToPart // arg: the name of an arrow key
+	OpenURL  // arg: the address
 )
 
 func (t *Terminal) act(a Action, arg string) bool { return t.OnAction != nil && t.OnAction(a, arg) }
@@ -626,6 +631,7 @@ type Style struct {
 	TextSize unit.Sp
 	Colors   Colors
 	Padding  unit.Dp
+	NoBar    bool // no scroll bar
 }
 
 func (t *Terminal) measure(gtx layout.Context, st Style) {
@@ -773,7 +779,7 @@ func (t *Terminal) draw(gtx layout.Context, st Style, pad int) {
 		t.drawCursor(gtx, st, pad, cur.X, cur.Y)
 	}
 
-	if hist > 0 {
+	if t.noBar = st.NoBar; hist > 0 && !t.noBar {
 		y, h, _ := t.barGeom(gtx, pad)
 		w, a := gtx.Dp(4), uint8(0x48)
 		if t.barHover || t.barDrag {
@@ -1208,6 +1214,10 @@ func (t *Terminal) shortcut(gtx layout.Context, e key.Event) bool {
 			return t.act(CloseTab, "")
 		case "F":
 			return t.act(FindText, "")
+		case "E":
+			return t.act(SplitRight, "")
+		case "O":
+			return t.act(SplitDown, "")
 		case "G":
 			return t.act(FindNext, "")
 		case "H":
@@ -1252,6 +1262,13 @@ func (t *Terminal) shortcut(gtx layout.Context, e key.Event) bool {
 	}
 	if alt && !ctrl && !shift && len(e.Name) == 1 && e.Name >= "1" && e.Name <= "9" {
 		return t.act(GoToTab, string(e.Name))
+	}
+	// To another part of a split tab; elsewhere they are the shell's.
+	if alt && !ctrl && !shift && m.Contain(key.ModCommand) == (runtime.GOOS == "darwin") {
+		switch e.Name {
+		case key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow:
+			return t.act(GoToPart, string(e.Name))
+		}
 	}
 	return e.Name == key.NameF11 && m == 0 && t.act(FullScreen, "")
 }

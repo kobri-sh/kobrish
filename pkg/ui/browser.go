@@ -74,6 +74,12 @@ type Browser struct {
 	rows      map[string]*rowW
 	crumbs    widgetClicks
 	pathEd    pathEdit
+
+	// The search in this folder on a desktop (filefind.go).
+	finding, findFocus bool
+	find               *Field
+	findBtn, findX     widget.Clickable
+
 	enteredAt time.Time // when a click opened this folder
 	// selectNext is a file to select and show once the folder is listed.
 	selectNext string
@@ -90,7 +96,6 @@ type Browser struct {
 	renBtn          widget.Clickable
 	delBtn          widget.Clickable
 	moreBtn         widget.Clickable
-	newBtn          widget.Clickable
 	termBtn         widget.Clickable
 	closeSel        widget.Clickable
 	retryBtn        widget.Clickable
@@ -153,6 +158,7 @@ func (b *Browser) goDir(dir string) {
 		dir = "/"
 	}
 	if dir != b.Path {
+		b.closeFind()
 		b.selected = map[string]bool{}
 		b.query = ""
 		b.list.Position = layout.Position{}
@@ -420,6 +426,9 @@ func (b *Browser) selection() []sftpx.Entry {
 }
 
 func (b *Browser) itemsLabel(e sftpx.Entry) string {
+	if e.Broken {
+		return i18n.T("files.broken")
+	}
 	if e.IsDir {
 		if b.count != nil {
 			b.count()

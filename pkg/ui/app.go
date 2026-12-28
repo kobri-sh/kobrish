@@ -66,6 +66,8 @@ type Platform struct {
 	// the window gets the focus.
 	WatchDark func(changed func())
 	Mobile    bool
+	// OwnTitle lets the app draw the window's title bar (titlebar.go).
+	OwnTitle bool
 	// UpdateURL is the release API address to check for new builds; empty
 	// turns update notices off (phones, dev builds, no repository yet).
 	UpdateURL string
@@ -89,6 +91,11 @@ type Platform struct {
 	// Bio unlocks with the fingerprint (biometric.go); nil where the app
 	// can't.
 	Bio *Biometrics
+	// ScanQR reads a QR code with the camera, on a page of its own, and asks
+	// for the camera first if needed. ok says whether a code is the one
+	// wanted; done is called once, on any goroutine. nil where the app can't
+	// (computers).
+	ScanQR func(text ScanText, ok func(code string) bool, done func(code string, err error))
 	// ProState says where the Pro features (sync between devices) stand;
 	// nil means they are free, as on desktop (vaultsync.go).
 	ProState func() ProState
@@ -140,7 +147,6 @@ const (
 	PageTerminal
 	PageKeys
 	PageTunnels
-	PageFavorites
 	PageTransfers
 	PageSettings
 	PageHostEdit
@@ -180,6 +186,7 @@ type UI struct {
 	vault      *store.Vault
 	data       *store.Data
 	saveDue    bool // see save
+	resume     resumeState
 	locked     bool
 	// hiddenShown is Settings.ShowHidden as the file lists last used it.
 	hiddenShown bool
@@ -202,6 +209,7 @@ type UI struct {
 	// (from its own goroutine) before asking for a redraw.
 	drawing    []*term.Terminal
 	shownTerms atomic.Pointer[[]*term.Terminal]
+	splitDp    float32 // pixels per dp where terminals were drawn (split.go)
 
 	sessions []*Session
 	active   *Session
@@ -214,6 +222,7 @@ type UI struct {
 	page    Page
 	back    []Page
 	modal   Modal
+	typing  func(gtx C)  // gives the keyboard back after a question (noteTyping)
 	keyAsk  *Dialog      // the question of a connection on screen
 	keyShow func()       // shows it again
 	keyWait []func()     // the others, one after the other (askConn)
@@ -232,7 +241,8 @@ type UI struct {
 	lastActivity time.Time
 	pendingCopy  string
 	pendingPaste *term.Terminal
-	pointerAt    f32.Point // last press or release, in the window
+	pointerAt    f32.Point // last press or release, in the window below the title bar
+	title        titleBar
 	appliedLang  string
 	appliedDark  bool
 
@@ -243,7 +253,6 @@ type UI struct {
 	termScr   terminalScreen
 	keysScr   keysScreen
 	tunScr    tunnelsScreen
-	favScr    favoritesScreen
 	hostSel   hostSelection
 	xferScr   transfersScreen
 	setScr    settingsScreen
@@ -319,6 +328,8 @@ func (u *UI) dark() bool {
 
 // CheckSystem follows the system's theme and language.
 func (u *UI) CheckSystem() {
+	u.noteOpen() // the system may end a phone's app in the background without a word
+	u.flushSave()
 	u.checkBio()
 	go func() {
 		dark, lang := false, ""
@@ -353,6 +364,7 @@ func (u *UI) applyPrefs() {
 }
 
 func (u *UI) applyTheme() {
+	u.th.NoBars = u.prefs.HideBars && !u.mobile()
 	u.th.Apply(u.dark())
 	u.appliedLang, u.appliedDark = i18n.Lang(), u.dark()
 }
@@ -440,6 +452,9 @@ func (u *UI) unlocked(v *store.Vault) {
 		u.page = PageHome
 	}
 	u.retryDropped()
+	if first {
+		u.resumeOpen()
+	}
 	u.showUpdateToast()
 	u.nextAsk()
 	u.offerBio()
@@ -485,21 +500,39 @@ func (u *UI) navigateRoot(p Page) {
 }
 
 // keepEditor asks before leaving the text editor or the server form with unsaved
-// changes, and reports that it did. leave runs when the user gives them up.
+// changes, and reports that it did. leave runs once they are saved, or given up.
 func (u *UI) keepEditor(leave func()) bool {
 	es, form := &u.editorScr, &u.hostEdit
 	inForm := u.page == PageHostEdit && form.form() != form.was
 	if u.locked || !inForm && (u.page != PageEditor || !es.dirty()) {
 		return false
 	}
-	u.confirm(i18n.T("edit.discard"), i18n.T("edit.discardmsg"), i18n.T("edit.discardok"), true, func() {
-		if inForm {
-			form.was = form.form()
-		} else {
-			es.orig = es.ed.Text()
+	then := func(do func()) func(*Dialog) bool {
+		return func(*Dialog) bool {
+			u.modal = nil // first, so that do can open another dialog
+			do()
+			return true
 		}
-		leave()
-	})
+	}
+	u.openModal(&Dialog{Title: i18n.T("edit.unsaved"), Message: i18n.T("edit.unsavedmsg"), Buttons: []DialogBtn{
+		{Label: i18n.T("action.cancel"), Kind: btnText},
+		{Label: i18n.T("edit.discardok"), Kind: btnDangerText, Action: then(func() {
+			if inForm {
+				form.was = form.form()
+			} else {
+				es.orig = es.ed.Text()
+			}
+			leave()
+		})},
+		{Label: i18n.T("action.save"), Kind: btnFilled, Action: then(func() {
+			if !inForm {
+				es.saveThen(u, leave)
+			} else if h, ok := form.store(u); ok {
+				u.toastMsg(i18n.F("host.saved", h.Title()))
+				leave()
+			}
+		})},
+	}})
 	return true
 }
 
@@ -582,6 +615,9 @@ func (u *UI) Layout(gtx C) D {
 	}
 	wasIdle := u.idle()
 	u.lastFrame.Store(time.Now().UnixNano())
+	if u.page != PageFiles || u.locked {
+		u.files.connect = nil // opened again, it is empty and takes the keyboard
+	}
 	u.drain()
 	u.syncTick()
 	u.noteUse()
@@ -609,7 +645,6 @@ func (u *UI) Layout(gtx C) D {
 	} else {
 		gtx.Locale = ltrLocale
 	}
-	u.size = gtx.Constraints.Max
 	w := float32(gtx.Constraints.Max.X) / gtx.Metric.PxPerDp
 	switch {
 	case w < 600:
@@ -619,6 +654,11 @@ func (u *UI) Layout(gtx C) D {
 	default:
 		u.class = expanded
 	}
+	window := gtx
+	u.title.h = u.titleHeight(gtx)
+	gtx.Constraints.Max.Y = max(0, gtx.Constraints.Max.Y-u.title.h)
+	gtx.Constraints.Min.Y = min(gtx.Constraints.Min.Y, gtx.Constraints.Max.Y)
+	u.size = gtx.Constraints.Max
 
 	// Clicks are handled while laying out, so a click can change the page or
 	// close a modal after parts of this frame were drawn with the old state.
@@ -639,9 +679,11 @@ func (u *UI) Layout(gtx C) D {
 
 	u.watchInput(gtx)
 	u.keepPaneFocus(gtx)
+	u.typeOn(gtx)
+	u.resumeShown()
 	u.th.tipFrame()
 	u.handleGlobalKeys(gtx)
-	u.leaveSearch(gtx)
+	u.leaveSearch()
 	if u.pendingCopy != "" {
 		u.copyText(gtx, u.pendingCopy)
 		u.pendingCopy = ""
@@ -650,6 +692,7 @@ func (u *UI) Layout(gtx C) D {
 		u.pendingPaste.RequestPaste(gtx)
 		u.pendingPaste = nil
 	}
+	page := op.Offset(image.Pt(0, u.title.h)).Push(gtx.Ops)
 	fill(gtx, image.Rectangle{Max: gtx.Constraints.Max}, u.th.P.Bg)
 
 	if u.locked {
@@ -662,8 +705,13 @@ func (u *UI) Layout(gtx C) D {
 	}
 	u.layoutOver(gtx)
 	u.layoutToast(gtx)
-	u.trackActivity(gtx)
-	return D{Size: gtx.Constraints.Max}
+	page.Pop()
+	if u.title.h > 0 {
+		u.layoutTitle(window)
+	}
+	u.trackActivity(window)
+	u.windowEdge(window)
+	return D{Size: window.Constraints.Max}
 }
 
 func (u *UI) handleGlobalKeys(gtx C) {
@@ -675,8 +723,13 @@ func (u *UI) handleGlobalKeys(gtx C) {
 	if t := u.frontTerm(); t == nil || !t.Focused() || u.modal != nil || u.locked {
 		filters = append(filters, key.Filter{Name: key.NameEscape}, key.Filter{Name: "L", Required: key.ModShortcut})
 	}
-	if !u.locked && len(u.sessions) > 0 {
-		filters = append(filters, key.Filter{Name: "K", Required: key.ModShortcut | key.ModShift})
+	if !u.locked && u.modal == nil && u.over == nil && u.class == expanded && (u.page == PageHome || u.page == PageFiles) {
+		if t := u.frontTerm(); t == nil || !t.Focused() {
+			filters = append(filters, key.Filter{Name: "F", Required: key.ModShortcut})
+		}
+	}
+	if !u.locked {
+		filters = append(filters, key.Filter{Name: "K", Required: key.ModShortcut | key.ModShift}, key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift})
 		if u.modal == nil && len(u.sessions) > 1 {
 			filters = append(filters, key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift})
 		}
@@ -717,8 +770,12 @@ func (u *UI) handleGlobalKeys(gtx C) {
 			} else if u.modal == nil {
 				u.openSwitcher(swAll)
 			}
+		case "B":
+			if !u.mobile() {
+				u.toggleRail()
+			}
 		case key.NameBack, key.NameEscape:
-			if u.over == nil && u.modal == nil && (u.termScr.closeFind() || u.page == PageEditor && u.editorScr.closeFind() || u.cancelPathEdit() || u.clearSearch(gtx)) {
+			if u.over == nil && u.modal == nil && (u.termScr.closeFind() || u.page == PageEditor && u.editorScr.closeFind() || u.cancelPathEdit() || u.closeSearch(gtx)) {
 				continue
 			}
 			if u.drag.on {
@@ -736,6 +793,8 @@ func (u *UI) handleGlobalKeys(gtx C) {
 			if d != nil && u.modal == Modal(d) {
 				d.press(u, len(d.Buttons)-1)
 			}
+		case "F":
+			u.openSearch()
 		case "L":
 			if e.Modifiers.Contain(key.ModShift) {
 				u.lock()
@@ -762,11 +821,17 @@ func (u *UI) trackActivity(gtx C) {
 }
 
 // Activity resets the auto-lock timer (called on key input by main).
-func (u *UI) Activity() { u.lastActivity = time.Now() }
+func (u *UI) Activity() {
+	u.lastActivity = time.Now()
+	u.noteSoon()
+}
 
 // Shutdown closes sessions and tunnels.
 func (u *UI) Shutdown() {
+	u.noteOpen()
+	u.resume.done = true
 	u.flushSave()
+	defer u.resume.release()
 	if u.stopStore != nil {
 		close(u.stopStore)
 		u.stopStore = nil

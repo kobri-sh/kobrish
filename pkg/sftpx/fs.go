@@ -193,6 +193,7 @@ type Entry struct {
 	ModTime  time.Time
 	IsDir    bool
 	IsLink   bool
+	Broken   bool // a link to something that isn't there
 	Exec     bool // a program or script (of a link: what it points to)
 	Children int  // -1 until counted
 	Kind     Kind
@@ -287,7 +288,8 @@ func List(f FS, dir string) ([]Entry, error) {
 	}
 	// Every link costs a round trip: follow them side by side, or a folder
 	// with hundreds (/etc/alternatives) takes many seconds on a far server.
-	targets := make([]fs.FileInfo, len(infos))
+	targets := make([]fs.FileInfo, len(infos)) // nil for a link that can't be followed
+	errs := make([]error, len(infos))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 32)
 	for i, fi := range infos {
@@ -296,7 +298,7 @@ func List(f FS, dir string) ([]Entry, error) {
 		}
 		slots <- struct{}{}
 		wg.Go(func() {
-			targets[i], _ = f.Stat(f.Join(dir, fi.Name())) // nil for a broken link
+			targets[i], errs[i] = f.Stat(f.Join(dir, fi.Name()))
 			<-slots
 		})
 	}
@@ -309,7 +311,9 @@ func List(f FS, dir string) ([]Entry, error) {
 		if fi.Mode()&fs.ModeSymlink != 0 {
 			e.IsLink = true
 			mode = 0
-			if t := targets[i]; t != nil {
+			if errs[i] != nil {
+				e.Broken = !errors.Is(errs[i], fs.ErrPermission)
+			} else if t := targets[i]; t != nil {
 				mode = t.Mode()
 				e.IsDir = t.IsDir()
 				if !e.IsDir {

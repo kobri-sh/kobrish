@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/color"
+	"slices"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -34,14 +35,16 @@ func (u *UI) frontTerm() *term.Terminal {
 // termAction runs a terminal shortcut (the same keys as gnome-terminal).
 func (u *UI) termAction(s *Session, t *term.Terminal, a term.Action, arg string) bool {
 	ts := &u.termScr
+	tabs := s.groups()
 	tab := func(i int) bool {
-		if i < 0 || i >= len(s.Terms) {
+		if i < 0 || i >= len(tabs) {
 			return false
 		}
-		s.ActiveTerm = i
-		s.Terms[i].t.RequestFocus(false)
+		s.setFront(tabs[i].front)
+		tabs[i].front.t.RequestFocus(false)
 		return true
 	}
+	at := slices.Index(tabs, s.frontGroup())
 	switch a {
 	case term.NewTab:
 		s.openTerminal(s.termDir(t), false) // as GNOME Terminal: in the folder of the tab it came from
@@ -56,11 +59,18 @@ func (u *UI) termAction(s *Session, t *term.Terminal, a term.Action, arg string)
 			n.RequestFocus(false)
 		}
 	case term.NextTab:
-		return tab(s.ActiveTerm + 1)
+		return tab(at + 1)
 	case term.PrevTab:
-		return tab(s.ActiveTerm - 1)
+		return tab(at - 1)
 	case term.GoToTab:
 		return tab(int(arg[0] - '1'))
+	case term.SplitRight, term.SplitDown:
+		if u.mobile() {
+			return false
+		}
+		u.splitTerm(s, t, a == term.SplitDown)
+	case term.GoToPart:
+		return s.goPart(key.Name(arg))
 	case term.FindText:
 		ts.openFind(t)
 	case term.FindNext, term.FindPrev:
@@ -112,8 +122,16 @@ func (u *UI) termMenu(s *Session, t *term.Terminal, url string) {
 	p.add("term.zoomout", "Ctrl+−", act(term.ZoomOut))
 	p.add("term.zoomreset", "Ctrl+0", act(term.ZoomReset))
 	p.sep()
+	if !u.mobile() {
+		p.add("term.splitright", "Ctrl+Shift+E", act(term.SplitRight)).Disabled = !u.canSplit(s, t, false)
+		p.add("term.splitdown", "Ctrl+Shift+O", act(term.SplitDown)).Disabled = !u.canSplit(s, t, true)
+	}
 	p.add("term.newtab", "Ctrl+Shift+T", act(term.NewTab))
-	p.add("term.closetab", "Ctrl+Shift+W", act(term.CloseTab))
+	if g := s.frontGroup(); g != nil && g.split() {
+		p.add("term.closepart", "Ctrl+Shift+W", act(term.CloseTab))
+	} else {
+		p.add("term.closetab", "Ctrl+Shift+W", act(term.CloseTab))
+	}
 	if u.class == expanded {
 		p.add("term.fullscreen", "F11", act(term.FullScreen)).Checked = u.shell.dockMax
 	}
@@ -387,9 +405,10 @@ func (u *UI) watchInput(gtx C) {
 		}
 		if e.Kind != pointer.Release {
 			u.lastActivity = u.now
+			u.noteSoon()
 		}
 		if e.Kind != pointer.Scroll {
-			u.pointerAt = e.Position
+			u.pointerAt = e.Position.Sub(f32.Pt(0, float32(u.title.h)))
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}

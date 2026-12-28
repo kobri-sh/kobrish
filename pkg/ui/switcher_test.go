@@ -46,8 +46,8 @@ func (p *pasteEnv) switcher() *switcher {
 func TestServerTabs(t *testing.T) {
 	p := newPasteEnv(t)
 	u, first := p.u, p.s
-	if len(u.tabs.slots) != 0 {
-		t.Error("tabs for a single server")
+	if len(u.tabs.slots) != 1 {
+		t.Error("no tab for a single server")
 	}
 	f := fakeSessions(u, 2, sFailed)
 	p.frames()
@@ -56,7 +56,7 @@ func TestServerTabs(t *testing.T) {
 	}
 	gtx := C{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Constraints{Max: image.Pt(700, 40)}}
 	if w := u.topTabs(gtx).Size.X; w != 700 {
-		t.Errorf("the tabs take %d of 700: the search box moves away from the edge", w)
+		t.Errorf("the tabs take %d of 700: the search button moves away from the edge", w)
 	}
 	f[1].tabSel.Click()
 	p.frames()
@@ -66,7 +66,7 @@ func TestServerTabs(t *testing.T) {
 	f = append(f, fakeSessions(u, 60, sFailed)[2:]...)
 	p.frames()
 	slots := slices.Clone(u.tabs.slots)
-	if n := len(slots); n < 2 || n > 6 || !slices.Contains(slots, f[1]) || !slices.Contains(slots, first) {
+	if n := len(slots); n < 2 || n > 8 || !slices.Contains(slots, f[1]) || !slices.Contains(slots, first) {
 		t.Fatalf("%d tabs of 61 servers", n)
 	}
 	// Going to a server that has no tab moves none of the others.
@@ -301,7 +301,11 @@ func TestThousandTabs(t *testing.T) {
 		s.close()
 	}
 	p.frames()
-	if u.modal != nil || len(u.tabs.slots) > 0 || u.tabs.last != nil {
+	held := len(u.tabs.slots) > 0 || u.tabs.last != nil
+	for k := range p.switcher().rows { // still open: it finds saved servers too
+		held = held || k.s != nil
+	}
+	if held {
 		t.Error("closed servers are still held")
 	}
 }

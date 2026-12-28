@@ -11,9 +11,12 @@ import (
 // ptyHelper runs bash on a pseudo-terminal (Python's pty module, so no cgo
 // or extra Go dependency). Window sizes arrive as "cols rows" lines on fd 3.
 const ptyHelper = `
-import os, pty, sys, select, fcntl, termios, struct
+import os, pty, sys, select, fcntl, termios, struct, signal
 pid, fd = pty.fork()
 if pid == 0:
+    # A script's background jobs ignore Ctrl+C, and so would everything started here.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
     os.execvp("bash", ["bash", "--norc", "--noprofile", "-i"])
 def size(line):
     try:

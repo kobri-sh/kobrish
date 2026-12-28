@@ -50,8 +50,7 @@ func (u *UI) layoutModal(gtx C) {
 	// Scrim: dims the app and closes dismissable modals on tap.
 	area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 	event.Op(gtx.Ops, scrimTag)
-	popup, isPopup := u.modal.(*popupMenu)
-	if m, ok := u.modal.(*Menu); !isPopup && !(ok && m.popup(u)) { // a menu at the pointer doesn't dim the window
+	if !u.popupOpen() { // a menu at the pointer doesn't dim the window
 		fill(gtx, image.Rectangle{Max: gtx.Constraints.Max}, u.th.P.Scrim)
 	}
 	area.Pop()
@@ -62,19 +61,66 @@ func (u *UI) layoutModal(gtx C) {
 			break
 		}
 		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Release {
-			if d, ok := u.modal.(*Dialog); ok && (d.NoDismiss || d.form()) {
-				continue
+			if u.clickBeside() {
+				return
 			}
-			u.closeModal()
-			if isPopup && popup.after != nil {
-				popup.after()
-			}
-			return
 		}
 	}
 	if u.modal != nil {
 		u.modal.Layout(gtx, u)
 	}
+}
+
+// popupOpen reports a menu that opened at the pointer.
+func (u *UI) popupOpen() bool {
+	if _, ok := u.modal.(*popupMenu); ok {
+		return true
+	}
+	m, ok := u.modal.(*Menu)
+	return ok && m.popup(u)
+}
+
+// noteTyping remembers what was typed in when a question came up, and
+// typeOn gives it the keyboard back once the question is gone, unless
+// something else took it.
+func (u *UI) noteTyping(gtx C) {
+	if t := u.frontTerm(); t != nil && t.Focused() {
+		u.typing = func(C) {
+			if u.frontTerm() == t {
+				t.RequestFocus(false)
+			}
+		}
+	} else if ed := &u.editorScr.ed; u.page == PageEditor && gtx.Focused(ed) {
+		u.typing = func(gtx C) {
+			if u.page == PageEditor {
+				gtx.Execute(key.FocusCmd{Tag: ed})
+			}
+		}
+	}
+}
+
+func (u *UI) typeOn(gtx C) {
+	if u.typing == nil || u.modal != nil || u.locked {
+		return
+	}
+	if gtx.Focused(nil) {
+		u.typing(gtx)
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	u.typing = nil
+}
+
+// clickBeside closes what is open after a click beside it, if it may.
+func (u *UI) clickBeside() bool {
+	if d, ok := u.modal.(*Dialog); ok && (d.NoDismiss || d.form()) {
+		return false
+	}
+	popup, isPopup := u.modal.(*popupMenu)
+	u.closeModal()
+	if isPopup && popup.after != nil {
+		popup.after()
+	}
+	return true
 }
 
 // absorb stops pointer events from reaching the scrim beneath a card.
@@ -105,6 +151,9 @@ type Dialog struct {
 	IconColor color.NRGBA
 	Fields    []*Field
 	Body      func(gtx C) D
+	Under     layout.Widget // below the fields
+	Check     string        // a checkbox below the fields, "" for none
+	Checked   widget.Bool
 	First     *Field // focused at first on desktop, for fields drawn by Body
 	Buttons   []DialogBtn
 	NoDismiss bool
@@ -153,6 +202,9 @@ func (d *Dialog) Layout(gtx C, u *UI) D {
 			gtx.Execute(key.FocusCmd{Tag: &d.Fields[0].Editor})
 		} else if d.First != nil && !u.mobile() {
 			gtx.Execute(key.FocusCmd{Tag: &d.First.Editor})
+		} else {
+			u.noteTyping(gtx)
+			gtx.Execute(key.FocusCmd{}) // typing must not reach what is behind it
 		}
 	}
 
@@ -228,7 +280,10 @@ func (d *Dialog) Layout(gtx C, u *UI) D {
 						items := d.items()
 						// The scroll bar goes into the dialog's margin, so that the
 						// fields are as wide as the title and the buttons.
-						bar := gtx.Dp(material.Scrollbar(th.Theme, nil).Width())
+						bar := th.scrollBarW(gtx)
+						if th.Touch {
+							bar = gtx.Dp(material.Scrollbar(th.Theme, nil).Width())
+						}
 						gtx.Constraints.Max.X += bar
 						gtx.Constraints.Min.X = min(gtx.Constraints.Min.X, gtx.Constraints.Max.X)
 						left := 0
@@ -283,6 +338,12 @@ func (d *Dialog) items() []dialogItem {
 		out = append(out, func(gtx C, th *Theme) D {
 			return th.Inset(0, 0, 12, 0).Layout(gtx, func(gtx C) D { return f.Layout(gtx, th) })
 		})
+	}
+	if d.Under != nil {
+		out = append(out, func(gtx C, th *Theme) D { return d.Under(gtx) })
+	}
+	if d.Check != "" {
+		out = append(out, func(gtx C, th *Theme) D { return checkRow(gtx, th, &d.Checked, d.Check) })
 	}
 	return out
 }
@@ -587,22 +648,28 @@ func (u *UI) nextAsk() {
 }
 
 type passwordAnswer struct {
-	pw string
-	ok bool
+	pw   string
+	ok   bool
+	save bool
 }
 
-// showLoginDialog asks for the password of a server that has none saved. It is
-// kept in memory only, for reconnects (Session.typedPw).
+// showLoginDialog asks for the password of a server that has none saved, or
+// one that is refused. It is kept in memory only, for reconnects
+// (Session.typedPw), unless the user has it saved in place of the wrong one.
 func (u *UI) showLoginDialog(h store.Host, again bool, reply chan<- passwordAnswer) {
 	answered := false
+	var d *Dialog
 	answer := func(pw string, ok bool) {
 		if !answered {
 			answered = true
-			reply <- passwordAnswer{pw, ok}
+			reply <- passwordAnswer{pw, ok, ok && d.Checked.Value}
 			u.post(u.nextAsk)
 		}
 	}
-	d := passwordDialog(i18n.F("login.title", h.Title()), i18n.T("login.msg"), i18n.F("login.password", h.User), answer)
+	d = passwordDialog(i18n.F("login.title", h.Title()), i18n.T("login.msg"), i18n.F("login.password", h.User), answer)
+	if _, saved := u.data.Host(h.ID); saved && h.Password != "" {
+		d.Message, d.Check, d.Checked.Value = i18n.T("login.refused"), i18n.T("login.save"), true
+	}
 	if again {
 		d.Fields[0].Err = i18n.T("root.wrong")
 	}
@@ -783,6 +850,15 @@ func permString(m fs.FileMode, dir bool) string {
 	return sb.String()
 }
 
+// hostLabel is a server's name and address on one line. Without a name of its
+// own the address isn't said twice.
+func hostLabel(h store.Host) string {
+	if h.Title() == h.Addr {
+		return i18n.Keep(h.Label())
+	}
+	return i18n.Dots(h.Title(), h.Label())
+}
+
 // pickHost shows a sheet of saved hosts.
 func (u *UI) pickHost(title string, onPick func(store.Host)) {
 	if len(u.data.Hosts) == 0 {
@@ -792,7 +868,7 @@ func (u *UI) pickHost(title string, onPick func(store.Host)) {
 	m := &Menu{Title: title}
 	for _, h := range u.data.RecentHosts() {
 		h := h
-		m.Items = append(m.Items, MenuItem{Icon: icServer, Label: i18n.Dots(h.Title(), h.Label()), Action: func() { onPick(h) }})
+		m.Items = append(m.Items, MenuItem{Icon: icServer, Label: hostLabel(h), Action: func() { onPick(h) }})
 	}
 	m.Items = append(m.Items, MenuItem{Icon: icAdd, Label: i18n.T("hosts.add"), Action: u.startNewHost})
 	u.openModal(m)

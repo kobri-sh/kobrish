@@ -29,8 +29,8 @@ func chosen(u *UI) string {
 func TestSelectServers(t *testing.T) {
 	e, u := openEnv(t)
 	for _, size := range []image.Point{{X: 1280, Y: 800}, {X: 360, Y: 740}, {X: 800, Y: 700}, {X: 740, Y: 320}} {
-		for _, p := range []Page{PageHome, PageFavorites} {
-			u.page, u.home.tab = p, 1
+		for _, p := range []Page{PageHome} {
+			u.page = p
 			for _, h := range u.data.Hosts {
 				u.setFavorite(h.ID, true)
 			}
@@ -40,9 +40,6 @@ func TestSelectServers(t *testing.T) {
 				t.Fatalf("%v %v: %d servers", size, p, len(order))
 			}
 			row := func(i int) *hostRowW {
-				if p == PageFavorites {
-					return u.favScr.hosts[order[i]]
-				}
 				return u.home.hosts[order[i]]
 			}
 			u.hostSel.set(true, order[0])
@@ -80,7 +77,7 @@ func TestSelectServers(t *testing.T) {
 // Ctrl and Shift with the mouse, and holding a finger on a card.
 func TestSelectServersByPointer(t *testing.T) {
 	e, u := openEnv(t)
-	u.page, u.home.tab = PageHome, 1
+	u.page = PageHome
 	w, h := 1280, 800
 	press := func(y int, mod key.Modifiers, hold time.Duration) {
 		e.frame(w, h)
@@ -108,7 +105,7 @@ func TestSelectServersByPointer(t *testing.T) {
 		}
 		u.hostSel.clear()
 		u.modal = nil
-		u.page, u.home.tab = PageHome, 1
+		u.page = PageHome
 	}
 	order := slices.Clone(u.hostSel.order)
 	if len(ys) != 4 || len(u.sessions) != 0 {
@@ -137,7 +134,7 @@ func TestSelectServersByPointer(t *testing.T) {
 
 func TestDeleteServers(t *testing.T) {
 	e, u := openEnv(t)
-	u.page, u.home.tab = PageHome, 1
+	u.page = PageHome
 	e.frame(360, 740)
 	u.hostSel.set(true, "h1", "h3")
 	e.frame(360, 740)
@@ -178,7 +175,7 @@ func TestDeleteServers(t *testing.T) {
 
 func TestChosenMenu(t *testing.T) {
 	e, u := openEnv(t)
-	u.page, u.home.tab = PageHome, 1
+	u.page = PageHome
 	work := u.data.AddCategory("Work")
 	e.frame(360, 740)
 	u.hostSel.set(true, "h2", "h3")
@@ -210,7 +207,7 @@ func TestChosenMenu(t *testing.T) {
 // Connecting and disconnecting several; without Pro one question about the limit.
 func TestConnectChosen(t *testing.T) {
 	e, u := openEnv(t)
-	u.page, u.home.tab = PageHome, 1
+	u.page = PageHome
 	base, _ := u.data.Host("h1")
 	u.data.Hosts = nil
 	const n = 7
@@ -289,7 +286,7 @@ func TestHostSelectShots(t *testing.T) {
 		h, _ := u.data.Host("h1")
 		u.connect(h, nil)
 		e.settle(1280, 800, 5*time.Second, func() bool { return u.active.connected() })
-		u.page, u.home.tab = PageHome, 1
+		u.page = PageHome
 		e.frame(1280, 800)
 		u.hostSel.set(true, "h1", "h3")
 		e.shoot("sel-desk-"+lang, 1280, 800)

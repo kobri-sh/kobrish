@@ -120,9 +120,7 @@ func guideShots(t *testing.T, out, lang string) {
 	u.setCategory("h1", clients.ID)
 	u.setCategory("h3", clients.ID)
 	u.setCategory("h2", work.ID)
-	u.home.tab = 1
 	e.shoot(name("05b-categories"), dw, dh)
-	u.home.tab = 0
 	u.data.DeleteCategory(clients.ID)
 	u.data.DeleteCategory(work.ID)
 
@@ -192,7 +190,7 @@ func guideShots(t *testing.T, out, lang string) {
 		u.data.DeleteHost(s.Host.ID)
 	}
 
-	// 6–9. Keys, tunnels, favorites, transfers, settings.
+	// 6–9. Keys, tunnels, transfers, settings.
 	u.navigateRoot(PageKeys)
 	e.shoot(name("11-keys"), dw, dh)
 	sshDir := t.TempDir()
@@ -206,8 +204,6 @@ func guideShots(t *testing.T, out, lang string) {
 	u.closeModal()
 	u.navigateRoot(PageTunnels)
 	e.shoot(name("13-tunnels"), dw, dh)
-	u.navigateRoot(PageFavorites)
-	e.shoot(name("14-favorites"), dw, dh)
 	u.navigateRoot(PageTransfers)
 	e.shoot(name("15-transfers"), dw, dh)
 	u.navigateRoot(PageSettings)

@@ -95,3 +95,61 @@ func TestLoginAsksForPassword(t *testing.T) {
 		t.Errorf("says %q", s.Err)
 	}
 }
+
+// When the saved password is refused it asks at once, and saves the new one only after it worked
+// and if wanted.
+func TestSavedPasswordRefused(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		e, srv := newShotEnv(t, t.TempDir(), "en", "light", 1)
+		u := e.u
+		v, err := store.Open(u.plat.DataDir, "correct horse battery")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.unlocked(v)
+		t.Cleanup(u.Shutdown)
+		h, _ := u.data.Host("h1")
+		h.Password = "old"
+		u.data.PutHost(h)
+		wait := func(what string, ok func() bool) {
+			t.Helper()
+			if !pump(t, u, 20*time.Second, func() bool { e.frame(1280, 820); return ok() }) {
+				t.Fatalf("no %s; modal %T, error %q", what, u.modal, u.sessions[0].Err)
+			}
+		}
+		var last Modal
+		answer := func(pw string) {
+			t.Helper()
+			wait("question", func() bool { return u.modal != nil && u.modal != last && u.modal == Modal(u.keyAsk) })
+			d := u.modal.(*Dialog)
+			last = d
+			if d.Message != i18n.T("login.refused") || d.Check == "" {
+				t.Fatalf("asks %q", d.Message)
+			}
+			if !keep {
+				d.Checked.Value = false
+			}
+			d.Fields[0].Editor.SetText(pw)
+			d.press(u, 1)
+		}
+		s := u.connect(h, nil)
+		answer("wrong")
+		if now, _ := u.data.Host("h1"); now.Password != "old" {
+			t.Fatal("saved before it was tried")
+		}
+		answer(srv.Password)
+		wait("connection", s.connected)
+		now, _ := u.data.Host("h1")
+		if saved := now.Password == srv.Password; saved != keep || s.Host.Password != now.Password {
+			t.Fatalf("keep %v: saved %q", keep, now.Password)
+		}
+		s.Conn.Close() // comes back without a question either way
+		wait("drop", func() bool { return !s.connected() })
+		wait("reconnect", func() bool {
+			if u.modal != nil {
+				t.Fatal("asked again after a drop")
+			}
+			return s.connected()
+		})
+	}
+}

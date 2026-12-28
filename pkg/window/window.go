@@ -56,6 +56,15 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 		w.Option(app.Size(place.size()))
 	}
 
+	ownTitle := false // the system draws the title bar
+	titled := func() {
+		if own := u.OwnTitle(); own != ownTitle && !plat.Mobile {
+			ownTitle = own
+			w.Option(app.Decorated(!own))
+		}
+	}
+	titled()
+
 	mem := newReleaser(idleRelease, debug.FreeOSMemory)
 	defer mem.stop()
 
@@ -80,6 +89,7 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 			size = e.Config.Size
 			if place != nil {
 				place.config(e.Config.Mode)
+				u.SetWindow(!e.Config.Decorated && e.Config.Mode != app.Fullscreen, e.Config.Mode == app.Maximized)
 			}
 		case app.ViewEvent:
 			barTop, barBottom = color.NRGBA{}, color.NRGBA{} // a new Android view has the default bars
@@ -112,6 +122,10 @@ func Run(w *app.Window, plat ui.Platform, listen func(event.Event)) error {
 			e.Frame(gtx.Ops)
 			if place != nil && place.maximizeNow() {
 				w.Option(app.Maximized.Option())
+			}
+			titled() // the setting was changed
+			if a := u.WindowAction(); a != 0 {
+				w.Perform(a)
 			}
 			mem.frame(time.Now())
 			if plat.Mobile {

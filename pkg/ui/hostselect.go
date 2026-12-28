@@ -49,7 +49,7 @@ func (s *hostSelection) set(on bool, ids ...string) {
 
 // hostsSelectable reports whether the page shows saved servers to select.
 func (u *UI) hostsSelectable() bool {
-	return u.page == PageFavorites || u.page == PageHome && u.home.tab == 1
+	return u.page == PageHome
 }
 
 // chosenHosts are the selected servers, in the order of the page. Ones that
@@ -80,7 +80,7 @@ func (u *UI) chosenHosts() []store.Host {
 }
 
 func (u *UI) hostChosen(h store.Host) bool {
-	return u.hostSel.on[h.ID] && (u.page != PageFavorites || h.Favorite)
+	return u.hostSel.on[h.ID]
 }
 
 func (u *UI) selectingHosts() bool {

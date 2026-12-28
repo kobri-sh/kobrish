@@ -72,8 +72,12 @@ type Session struct {
 	retries     int         // automatic reconnect attempts since the last drop
 	parked      atomic.Bool // closed in the background on purpose (park.go)
 	after       []func(*Session)
-	lostTunnels []string // IDs of the tunnels that ran when the connection was lost
-	typedPw     string   // the password asked for at connect, never saved
+	lostTunnels []string          // IDs of the tunnels that ran when the connection was lost
+	want        *store.OpenServer // what is still to be opened again (resume.go)
+	regroup     regroup           // a split tab whose shells are being opened again
+	later       bool              // and to connect to once it is shown
+	typedPw     string            // the password asked for at connect
+	savePw      bool              // save it in place of the one the server refused, once it works
 
 	// Its tab (switcher.go).
 	used           uint64 // when it was in front last, counted by serverTabs.seq
@@ -81,13 +85,11 @@ type Session struct {
 	copying        atomic.Int32 // pastes under way that read or write here
 	tabSel, tabCls widget.Clickable
 	tabCtx         bool
-
-	open, termBtn, menuBtn, closeBtn, retry, favBtn, editBtn widget.Clickable
-	cardCtx                                                  bool // its card, for right-clicks
 }
 
 type termTab struct {
 	t        *term.Terminal
+	in       *termGroup // the tab it is a part of (split.go)
 	n        int
 	dir      string // where it started
 	name     string // given by the user; "" = server:n
@@ -253,7 +255,10 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 	return cfg, nil
 }
 
-func (s *Session) dial() {
+func (s *Session) dial() { s.dialOnce(false) }
+
+// dialOnce connects. again: with the password that was typed for the last connection.
+func (s *Session) dialOnce(again bool) {
 	u := s.u
 	ctx, cancel := context.WithCancel(context.Background())
 	cfg, err := u.hostConfig(ctx, s.Host)
@@ -262,15 +267,19 @@ func (s *Session) dial() {
 		s.fail(err)
 		return
 	}
-	if cfg.Password == "" && cfg.Signer == nil && !cfg.UseAgent {
-		cfg.Password = s.typedPw
+	if cfg.Signer == nil && !cfg.UseAgent {
+		cfg.Password = cmp.Or(s.typedPw, cfg.Password)
+	}
+	// While it reconnects by itself nothing pops up: somebody may be typing in another server.
+	late := false // answered
+	if cfg.Signer == nil && !cfg.UseAgent && (cfg.Password == "" || s.retries == 0) {
 		cfg.AskPassword = func(again bool) (string, bool) {
 			reply := make(chan passwordAnswer, 1)
 			u.post(func() { u.askConn(ctx, func() { u.showLoginDialog(s.Host, again, reply) }) })
 			select {
 			case a := <-reply:
 				if a.ok {
-					u.post(func() { s.typedPw = a.pw })
+					u.post(func() { s.typedPw, s.savePw, late = a.pw, a.save, true })
 				}
 				return a.pw, a.ok
 			case <-ctx.Done():
@@ -278,7 +287,7 @@ func (s *Session) dial() {
 			}
 		}
 	}
-	s.cancel = cancel
+	s.cancel, s.later = cancel, false
 	s.State, s.Err = sConnecting, ""
 	go func() {
 		conn, err := sshx.Dial(ctx, cfg)
@@ -287,6 +296,10 @@ func (s *Session) dial() {
 				if err == nil {
 					conn.Close()
 				}
+				return
+			}
+			if err != nil && late && !again && !refused(err) && !errors.Is(err, sshx.ErrNoPassword) {
+				s.dialOnce(true) // the server had hung up before the answer was there
 				return
 			}
 			if err != nil {
@@ -302,12 +315,16 @@ func (s *Session) dial() {
 	}()
 }
 
+func refused(err error) bool { return strings.Contains(err.Error(), "unable to authenticate") }
+
 func (s *Session) fail(err error) {
 	s.State = sFailed
-	s.Err = friendlyErr(err)
-	refused := strings.Contains(err.Error(), "unable to authenticate")
+	if s.Err = friendlyErr(err); errors.Is(err, sshx.ErrNoPassword) && s.Host.Password != "" {
+		s.Err = i18n.T("err.auth") // the saved one was refused
+	}
+	refused := refused(err)
 	if refused {
-		s.typedPw = "" // ask again
+		s.typedPw, s.savePw = "", false // ask again
 	}
 	if s.retries > 0 && !refused && !errors.Is(err, sshx.ErrHostKeyRejected) && !errors.Is(err, sshx.ErrNoPassword) {
 		// Still reconnecting after a drop: keep pending actions and retry quietly.
@@ -346,17 +363,37 @@ func friendlyErr(err error) string {
 	return errText(err)
 }
 
+// keepPassword saves the password that was typed because the saved one is wrong.
+func (s *Session) keepPassword() {
+	if !s.savePw {
+		return
+	}
+	s.savePw = false
+	// Only for the login it was typed for: the server may have been edited meanwhile.
+	if h, ok := s.u.data.Host(s.Host.ID); ok && sameLogin(h, s.Host) {
+		edited := h
+		edited.Password = s.typedPw
+		s.Host = s.u.data.EditHost(h, edited)
+		s.typedPw = ""
+	}
+}
+
 func (s *Session) onConnected(conn *sshx.Conn) {
 	u := s.u
 	s.Conn, s.State = conn, sConnected
 	s.retries, s.retrying = 0, false
 	s.restoreShells()
+	s.keepPassword()
 	u.data.TouchHost(s.Host.ID)
 	u.save()
+	u.noteSoon() // the click that opened the first server came before it was there
 	start := s.Host.StartDir
 	if s.Remote != nil {
 		start = s.Remote.Path // reconnected: the list stays where it is
+	} else if s.want != nil {
+		start = cmp.Or(s.want.Dir, start)
 	}
+	askHome := s.want != nil && s.home == ""
 	conn.OnClose(func(err error) {
 		u.post(func() {
 			if s.Conn == conn { // not given up for a new one (reopen)
@@ -378,6 +415,8 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 			} else {
 				start = "/"
 			}
+		} else if err == nil && askHome {
+			home, _ = cl.Getwd() // so that no terminal there types a cd
 		}
 		u.post(func() {
 			if err != nil {
@@ -518,7 +557,7 @@ func (u *UI) browseEdited(h store.Host) {
 func (s *Session) relogin() {
 	go s.Conn.Close()
 	s.Conn, s.State = nil, sClosed
-	s.retries, s.retrying, s.typedPw = 0, false, ""
+	s.retries, s.retrying, s.typedPw, s.savePw = 0, false, "", false
 	s.reconnect()
 }
 
@@ -585,9 +624,15 @@ func (s *Session) setHost(h store.Host) {
 			t.t.Close()
 		}
 		s.Terms, s.ActiveTerm, s.Remote, s.home = nil, 0, nil, ""
-		s.typedPw = ""
+		s.typedPw, s.savePw, s.want = "", false, nil
+	}
+	if s.Host.Password != h.Password { // edited: it counts, not what was typed
+		s.typedPw, s.savePw = "", false
 	}
 	if s.Host.StartDir != h.StartDir {
+		if s.want != nil {
+			s.want.Dir = ""
+		}
 		s.Remote = nil
 	}
 	s.Host = h
@@ -891,7 +936,9 @@ func (s *Session) startShell(dir, cmd string, ready func(*term.Terminal)) {
 			t := term.New(sh.Stdout, sh.Stdin, sh, notify, u.data.Settings.ScrollbackRows)
 			attached(t)
 			s.termSeq++
-			s.Terms = append(s.Terms, &termTab{t: t, n: s.termSeq, dir: dir})
+			tab := &termTab{t: t, n: s.termSeq, dir: dir}
+			newGroup(tab)
+			s.Terms = append(s.Terms, tab)
 			s.ActiveTerm = len(s.Terms) - 1
 			if ready != nil {
 				ready(t)
@@ -1019,13 +1066,22 @@ func (s *Session) closeTerm(i int) {
 	if i < 0 || i >= len(s.Terms) {
 		return
 	}
+	tab, front := s.Terms[i], i == s.ActiveTerm
+	next := tab.in.partGone(tab)
 	if i < s.ActiveTerm {
 		s.ActiveTerm--
 	}
-	s.Terms[i].t.Close()
-	s.Terms = append(s.Terms[:i], s.Terms[i+1:]...)
+	tab.t.Close()
+	s.Terms = slices.Delete(s.Terms, i, i+1)
 	if s.ActiveTerm >= len(s.Terms) {
 		s.ActiveTerm = max(0, len(s.Terms)-1)
+	}
+	switch {
+	case !front || len(s.Terms) == 0:
+	case next != nil: // another part of the same tab
+		s.setFront(next)
+	default:
+		s.setFront(s.Terms[s.ActiveTerm].in.front)
 	}
 }
 

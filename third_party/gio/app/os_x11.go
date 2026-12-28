@@ -97,6 +97,9 @@ type x11Window struct {
 		wmStateMaximizedHorz C.Atom
 		// _NET_WM_STATE_MAXIMIZED_VERT
 		wmStateMaximizedVert C.Atom
+		// kobrish: _MOTIF_WM_HINTS and _NET_WM_MOVERESIZE
+		motifHints C.Atom
+		moveResize C.Atom
 	}
 	metric unit.Metric
 	notify struct {
@@ -111,6 +114,7 @@ type x11Window struct {
 		content []byte
 	}
 	cursor    pointer.Cursor
+	title     titleGesture // kobrish
 	config    Config
 	closing   *ClosingEvent
 	delivered *ClosingEvent
@@ -172,8 +176,6 @@ func (w *x11Window) Configure(options []Option) {
 	prev := w.config
 	cnf := w.config
 	cnf.apply(w.metric, options)
-	// Decorations are never disabled.
-	cnf.Decorated = true
 
 	switch cnf.Mode {
 	case Fullscreen:
@@ -241,6 +243,7 @@ func (w *x11Window) Configure(options []Option) {
 	}
 	if cnf.Decorated != prev.Decorated {
 		w.config.Decorated = cnf.Decorated
+		w.setDecorated(cnf.Decorated) // kobrish
 	}
 	w.ProcessEvent(ConfigEvent{Config: w.config})
 }
@@ -321,6 +324,15 @@ func (w *x11Window) SetCursor(cursor pointer.Cursor) {
 		return
 	}
 
+	if w.title.edge != noEdge { // kobrish: shown again when the pointer leaves the edge
+		w.cursor = cursor
+		return
+	}
+	w.cursor = w.defineCursor(cursor)
+}
+
+// defineCursor shows cursor and returns the one really used.
+func (w *x11Window) defineCursor(cursor pointer.Cursor) pointer.Cursor {
 	xcursor := xCursor[cursor]
 	cname := C.CString(xcursor)
 	defer C.free(unsafe.Pointer(cname))
@@ -328,10 +340,10 @@ func (w *x11Window) SetCursor(cursor pointer.Cursor) {
 	if c == 0 {
 		cursor = pointer.CursorDefault
 	}
-	w.cursor = cursor
 	// If c if null (i.e. cursor was not found),
 	// XDefineCursor will use the default cursor.
 	C.XDefineCursor(w.x, w.xw, c)
+	return cursor
 }
 
 func (w *x11Window) ShowTextInput(show bool) {}
@@ -367,7 +379,8 @@ func (w *x11Window) close() {
 // updateMode notes whether the window manager has the window maximized: the user
 // does that with its buttons and shortcuts, not through Configure. (kobrish)
 func (w *x11Window) updateMode() {
-	if w.config.Mode != Windowed && w.config.Mode != Maximized {
+	restored := w.config.Mode == Minimized && w.config.Focused
+	if w.config.Mode != Windowed && w.config.Mode != Maximized && !restored {
 		return
 	}
 	var (
@@ -683,6 +696,9 @@ func (h *x11EventHandler) handleEvents() bool {
 			}
 		case C.ButtonPress, C.ButtonRelease:
 			bevt := (*C.XButtonEvent)(unsafe.Pointer(xev))
+			if w.titleButton(bevt) { // kobrish
+				continue
+			}
 			ev := pointer.Event{
 				Kind:   pointer.Press,
 				Source: pointer.Mouse,
@@ -748,6 +764,9 @@ func (h *x11EventHandler) handleEvents() bool {
 			w.ProcessEvent(ev)
 		case C.MotionNotify:
 			mevt := (*C.XMotionEvent)(unsafe.Pointer(xev))
+			if w.titleMotion(mevt) { // kobrish
+				continue
+			}
 			w.ProcessEvent(pointer.Event{
 				Kind:    pointer.Move,
 				Source:  pointer.Mouse,
@@ -764,6 +783,9 @@ func (h *x11EventHandler) handleEvents() bool {
 			redraw = (*C.XExposeEvent)(unsafe.Pointer(xev)).count == 0
 		case C.FocusIn:
 			w.config.Focused = true
+			if w.config.Mode == Minimized {
+				w.updateMode() // kobrish
+			}
 			w.ProcessEvent(ConfigEvent{Config: w.config})
 			w.ibus.Focused(true)
 		case C.FocusOut:
@@ -942,6 +964,7 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 		wakeups:      make(chan struct{}, 1),
 		dispatchFns:  make(chan func(), 20),
 		config:       Config{Size: cnf.Size},
+		title:        titleGesture{edge: noEdge}, // kobrish
 	}
 	w.handler = x11EventHandler{w: w, xev: new(C.XEvent), text: make([]byte, 4)}
 	w.notify.read = pipe[0]
@@ -978,6 +1001,8 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 	w.atoms.wmActiveWindow = w.atom("_NET_ACTIVE_WINDOW", false)
 	w.atoms.wmStateMaximizedHorz = w.atom("_NET_WM_STATE_MAXIMIZED_HORZ", false)
 	w.atoms.wmStateMaximizedVert = w.atom("_NET_WM_STATE_MAXIMIZED_VERT", false)
+	w.atoms.motifHints = w.atom("_MOTIF_WM_HINTS", false)
+	w.atoms.moveResize = w.atom("_NET_WM_MOVERESIZE", false)
 
 	// extensions
 	C.XSetWMProtocols(dpy, win, &w.atoms.evDelWindow, 1)
@@ -987,6 +1012,9 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 		w.ibus, _ = ibus.Start(C.GoString(C.XDisplayString(dpy)), (*ibusEventHandler)(w))
 	}
 
+	if !cnf.Decorated { // kobrish: before it is shown, or a title bar flashes
+		w.setDecorated(false)
+	}
 	// make the window visible on the screen
 	C.XMapWindow(dpy, win)
 	w.Configure(options)

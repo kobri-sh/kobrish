@@ -18,6 +18,15 @@ import (
 // somebody else saved it meanwhile, is only replaced after asking (over), and
 // one that belongs to root can be saved through sudo.
 
+// saveThen saves, and runs then once the text is there. Whoever is asked something on the way
+// and says no stays in the editor.
+func (es *editorScreen) saveThen(u *UI, then func()) {
+	es.then = then
+	if !es.saving {
+		es.save(u, false)
+	}
+}
+
 func (es *editorScreen) save(u *UI, over bool) {
 	es.saving = true
 	text, orig := es.ed.Text(), es.orig
@@ -65,6 +74,10 @@ func (es *editorScreen) saved(u *UI, text, msg string) {
 	es.orig = text
 	u.toastMsg(msg)
 	es.b.refreshSoon()
+	then := es.then
+	if es.then = nil; then != nil && u.page == PageEditor && u.modal == nil && !u.locked {
+		then() // asks again if more was typed meanwhile
+	}
 }
 
 // askOver asks before a newer text on the server is replaced.
