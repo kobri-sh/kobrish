@@ -25,8 +25,9 @@ their files, a terminal and their health in one window.
 
 - 📁 **Files**: browse a server like a folder, with your computer's files beside it. Copy, cut and paste, also
   between two servers, drag to upload or download (an interrupted transfer continues where it stopped), rename, delete and edit.
-- 💻 **Terminal**: terminals in tabs, next to the files or maximized.
-- 🗂️ **Many servers at once**: each open server has a tab, and a search finds any of them.
+- 💻 **Terminal**: terminals in tabs, next to the files or maximized. Split a tab to see several at once.
+- 🗂️ **Many servers at once**: each open server has a tab, and a search finds any of them. Sort them into categories, add
+  them from a CSV file, and upload files or run a command on many together.
 - 📊 **Server health**: disk, memory, CPU and latency at a glance. A dropped connection comes back by itself,
   with your files and terminals where they were.
 - ⚙️ **Services**: see what runs or failed on a Linux server, start, stop or restart it, and read its log.
@@ -40,7 +41,7 @@ their files, a terminal and their health in one window.
 
 1. [Download](#download) and install KobriSH.
 2. Choose a master password. It protects everything you save, and it can't be recovered.
-3. Press **Add server**, enter the address, user and password or key, then **Save & connect**.
+3. Press **Add Servers**, enter the address, user and password or key, then **Save & connect**.
 
 The [user guide](docs/user-guide.md) explains every screen with pictures, and lists the keyboard shortcuts.
 

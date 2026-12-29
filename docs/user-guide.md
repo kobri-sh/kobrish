@@ -54,7 +54,7 @@ again, so don't forget it.
 
 ## 2. Add a server
 
-Press **Add Server** (in the bar at the side on a computer, the "+" button of the home page on a phone). Fill in:
+Press **Add Servers** (in the bar at the side on a computer, the "+" button of the home page on a phone). On phones, 7 servers can be saved without [KobriSH Pro](#on-phones-kobrish-pro). Under **One server**, fill in:
 
 | Field | What to enter |
 |---|---|
@@ -72,7 +72,22 @@ Press **Add Server** (in the bar at the side on a computer, the "+" button of th
 
 Press **Save & connect**.
 
-![The Add server form](guide/en-03-add-server.png)
+![The Add servers page](guide/en-03-add-server.png)
+
+### Many servers from a file
+
+**Add Servers › Several servers** adds them all at once, from a table that you fill in:
+
+1. **Save the example file** gives you a table with two examples.
+2. Open it in Excel or another spreadsheet program and put your servers in place of the examples: name, address, port, user and
+   category. Only the address is needed.
+3. Save it as CSV and press **Choose the file**.
+
+KobriSH shows every row first: new, already saved, or with a mistake. The examples are left out if they are still there. Type the user
+and the password once for all, or choose a key, then add them. Passwords don't go in the file: a password column is not read, and what
+you type is kept in the vault. On phones this is part of [KobriSH Pro](#on-phones-kobrish-pro).
+
+![Several servers: the three steps, with the table to fill in](guide/en-03b-several-servers.png)
 
 ### Important servers
 
@@ -81,6 +96,7 @@ terminals, and KobriSH asks more:
 
 - Deleting its files, or the server itself from KobriSH, needs the server's name typed.
 - Pasting several lines into its terminal shows them first, since each could run as a command.
+- [Running a command on several servers](#commands-on-many-servers) needs its name typed when it is one of them.
 
 It doesn't watch what you type: a command such as `rm` in the terminal runs as always.
 
@@ -100,7 +116,7 @@ example after the server was reinstalled.
 
 The home page lists your servers, by category and with the pinned ones first. The magnifier at the top finds one quickly.
 
-On a phone the open servers are in a row above them: tap one to go to it. Transfers are in the ☰ menu.
+On a phone the open servers are in a row above them: tap one to go to it.
 
 ![The home page with a connected server](guide/en-05-home.png)
 
@@ -123,18 +139,20 @@ adds one server and Shift+click everything up to it. Then you can:
   connected at once
 - **Delete** them. KobriSH shows their names and asks first. If you use sync, your other devices delete them too
 - from the menu, pin them to the top, unpin them, or move them to a category
+- from the menu, [upload files to them](#8-transfers) or [run a command on them](#commands-on-many-servers)
 
 **Select All** takes every server on the page, also in categories whose servers are hidden. Back, or Esc on a computer, ends the selection.
 
 ### Categories
 
 On the home page, **New category** makes a group with any name you like: clients, work, home. Put a server in
-one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to hide or show its servers, or **Hide all servers** above the list for all of them;
+one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to hide or show its servers, or **Hide all servers** above the list for all of them. The **⋮** beside a category, **General** too, connects to all its servers at once;
 KobriSH remembers it on each device. Deleting a category never deletes its servers.
 
 A category's menu has:
 
 - **Connect all**: connects to every server in it, without opening terminals. The category then shows how many are connected
+- **Disconnect all**: disconnects them and closes their tabs. KobriSH asks first if files are being copied or something is running there
 - **Select its servers**: starts a selection with all of them
 - **Add servers**: moves several servers into it at once
 - **Rename**, **Move up**, **Move down** and **Delete**
@@ -167,8 +185,7 @@ go to that server: its folder and terminals are as you left them. An important s
   the keyboard; tap the server's name then.
 
 **Search:** the magnifier at the top (Ctrl+Shift+K) finds open servers, saved servers and saved folders. Type a part of the
-name or address and press Enter to go there. **+** beside the tabs, and the Files page while no server is open, have the same
-list; **Add server** in it saves a new one.
+name or address and press Enter to go there. **Add server** in the list saves a new one.
 
 On Windows and Linux, drag the empty part of the bar to move the window; a double-click maximizes it. If you prefer the title
 bar of your system, turn on **System title bar** in the settings, under Appearance.
@@ -187,11 +204,11 @@ KobriSH warns you before stopping a service your own connection may depend on, s
 
 **Moving around**
 
-- **Computer:** the bar at the side leads to Home, Files, Key Manager, Tunnels, Transfers,
-  Add Server and Settings. For more room, turn on **Hide the side bar** in the settings, or press Ctrl+Shift+B:
+- **Computer:** the tabs at the top lead to the open servers, and the bar at the side to Home, Key Manager, Tunnels, Transfers,
+  Commands, Add Servers and Settings. A narrow window has Files and Terminals in that bar too. For more room, turn on **Hide the side bar** in the settings, or press Ctrl+Shift+B:
   it then comes out when the pointer touches the edge of the window.
-- **Phone:** the bar at the bottom leads to Connections, Files, Terminals and Settings. Keys, Tunnels
-  and Transfers are tiles on the home page, and in the ☰ menu.
+- **Phone:** the bar at the bottom leads to Connections, Files, Terminals and Settings. Keys, Tunnels,
+  Transfers and Commands are tiles on the home page, and in the ☰ menu.
 
 ## 4. Files
 
@@ -224,8 +241,11 @@ folder by name, and Ctrl+L lets you type a path.
 - **Type a path:** click the empty part of the path bar, the pencil, or press Ctrl+L. Type the path and press
   Enter.
 - **Saved folders:** the bookmark beside the path lists the folders you saved on this server; click one to go there.
+  On a computer the terminal goes there too; if a command is running in it, a new tab opens in that folder.
   **Save this folder** adds the open one, and **Remove from saved folders** takes it out. Both are also in the ⋮ menu of a
-  folder. The search at the top finds the saved folders of all servers. On phones they are part of [KobriSH Pro](#on-phones-kobrish-pro).
+  folder. The home page has them too, under each server: the folder button on its card (on a phone, the line below it) lists them, and a click opens one.
+  To take one off the list, press its × on a computer, or its ⋮ on a phone; the folder on the server stays. To change their order, drag one up or
+  down on a computer, or use **Move up** and **Move down** in its ⋮ menu on a phone. On a computer, the search at the top finds the saved folders of all servers. On phones they are part of [KobriSH Pro](#on-phones-kobrish-pro).
 - **Search in this folder**, **Sort by** name, size, type or date, and **Show hidden files** are in the
   toolbar and its menu.
 
@@ -236,7 +256,8 @@ folder by name, and Ctrl+L lets you type a path.
   selects one file, Ctrl+click adds one or takes it out, and Shift+click selects everything up to it. The bar then shows how many are selected, with **Download** (or **Upload** for local files),
   **Rename** and **Delete**. On phones **Copy** and **Cut** are there too.
 - **Copy, cut and paste:** copy or cut files from their menu, from the bar on phones, or with Ctrl+C and Ctrl+X, open another folder and paste them there. That
-  folder can be on the same server, on another server or on this device. If a name is taken, KobriSH asks whether to keep both, replace
+  folder can be on the same server, on another server or on this device. On phones, copying from one server to another is part of
+  [KobriSH Pro](#on-phones-kobrish-pro). If a name is taken, KobriSH asks whether to keep both, replace
   it or skip it. Files that were cut are deleted from their old place only once they are copied.
 - **Files made in the terminal** show up in the list when the command ends (with bash 5.1 or newer, or zsh, on the server). Otherwise press **Refresh** or F5.
 - **Drag** files from one pane into the other to copy them there (computers).
@@ -257,12 +278,15 @@ folder by name, and Ctrl+L lets you type a path.
 - **Edit** opens a text file in the built-in editor. Files over 2 MB and files that aren't text can't be
   edited there. If you leave with unsaved changes, KobriSH offers to save them (Enter saves). On a keyboard, Tab indents the line or the
   selected lines. The lines are numbered. Search with Ctrl+F or the magnifier: Enter goes to the next match, Shift+Enter
-  to the previous one.
+  to the previous one. In a long file, drag the scroll bar, or press Ctrl+End for the last line and Ctrl+Home for the first.
 - **Computer:** a double-click opens text files, such as settings, in the built-in editor, and other files and large text
   files (over 256 KB) in your usual app. For a text file, **Open in another app** is in its menu. When you save a file in another app,
   KobriSH asks **Save changes to the server?**. Press **Upload** to send it back, or **Not now**. If the file
   also changed on the server in the meantime, it warns you before replacing it. Programs and scripts are never
   run.
+- **On an Android phone** tap a file and choose **Open**: pictures, PDF files and the like open in the phone's apps. The other
+  app gets that one file only. The question about uploading comes when you return to KobriSH, also if the phone closed it meanwhile.
+  Files over 20 MB are downloaded only after asking, and app packages (`.apk`) are never opened.
 
 ![A text file in the built-in editor](guide/en-09-editor.png)
 
@@ -311,6 +335,8 @@ A tab can show several terminals side by side and above each other, all on the s
   starts in the same folder.
 - Click a part, or press Alt with an arrow key, to type in it. A green line above it shows which one has the keyboard.
 - Drag the edge between two parts to change their sizes; double-click it for equal halves.
+- **Maximize This Part** (Ctrl+Shift+X) lets one part fill the tab; the others go on running. The same keys, or the mark
+  like **1/3** at the top, bring them all back. F11 makes the whole terminal larger.
 - **Close This Part** (Ctrl+Shift+W), or `exit`, closes one part. The × of the tab closes all of them.
 
 The parts come back after a lost connection, and when KobriSH starts again.
@@ -351,6 +377,8 @@ A key lets you sign in without typing a password. Open **Key Manager** (on phone
 - **Import key**: paste a private key, **Load from file**, or on a computer pick one of the **Keys found in
   ~/.ssh**. The key itself isn't shown, only its type and fingerprint. Enter the passphrase if it asks for one. A key you already saved isn't added twice.
 
+The keys are sorted by name, and each says how many servers use it. With more than 8 there is a search by name, type or fingerprint.
+
 Each key's menu has:
 
 - **Install on server**: adds the key to a server's allowed keys, so you can use it to sign in there. KobriSH then
@@ -385,9 +413,56 @@ Fill in **Via server**, the **Listen port** (and **Listen address** if needed), 
 
 ## 8. Transfers
 
-The history of your uploads and downloads. **Clear history** empties it.
+**Upload** sends files to one server or to many, also to servers that aren't open: KobriSH connects to each one, uploads and
+disconnects. Choose the files and the folder on the servers, then tick the servers, by category or with the search. The folder has to
+be there: KobriSH doesn't make it. **If the name is taken** says what happens to a file that is there already.
 
-![Transfers](guide/en-15-transfers.png)
+**History** has your uploads and downloads, with a search. An upload to many servers is one line: press it to see where it failed and to
+try those again. The bin empties the history.
+
+On phones, uploading to more than one server at once is part of [KobriSH Pro](#on-phones-kobrish-pro).
+
+![Upload: the files, the folder and the servers](guide/en-15-transfers.png)
+
+![The history, with uploads to several servers](guide/en-15b-history.png)
+
+### Commands on many servers
+
+The **Commands** page runs one command on all the servers you tick. On phones it is part of [KobriSH Pro](#on-phones-kobrish-pro).
+
+- **Try it on one server first** is on at the start: you see the result and then decide about the others.
+- Servers with the same output are shown together, and those that failed come first, with the reason.
+- The output is never saved. It stays on the page until you close KobriSH or run another command.
+- The command gets no input, so programs that ask for something or stay open, such as `top`, don't work, nor does `sudo` with a password.
+
+![A command's results: the failed server first, the same outputs together](guide/en-15c-commands.png)
+
+### Working with many servers
+
+This is the same for uploads and commands:
+
+- **Servers at the same time** is how many work at once; the others wait. It starts at 5: type any number. Above 50, KobriSH asks
+  before it starts. A large number uses more battery and memory.
+- Servers you connect to for the first time are shown on one page with their fingerprints, to check before you trust them. A server
+  whose key has changed is refused. [Important servers](#important-servers) ask one by one.
+- If the first 10 servers all fail, the work stops and KobriSH asks whether to go on.
+- You can leave the page: the work goes on. **Stop** ends it, and **Try the failed ones again** repeats only those.
+- KobriSH uses the connection of a server that is open, and closes the others when they are done.
+
+### Different work for different servers
+
+To upload other files to other servers, or run another command there, press **Another group** beside the main button. Choose the files
+and folder, or type the command, tick its servers and press **Done**. All groups are then in one list: change one with the pencil, remove
+it with ×, and start them together. There can be up to 5 groups, with any number of servers in each.
+
+- **Servers at the same time** counts for all groups together.
+- A server in more than one group gets them one after the other, in the order of the list.
+- With **Try each command on one server first**, one server of each group runs its command. KobriSH then shows which command goes to how
+  many servers, and asks before it goes on.
+- Each group has its own results, with **Stop** and **Try again**. If its first 10 servers all fail, only that group waits for you.
+- Groups aren't saved when KobriSH closes.
+
+![Two groups, each with its own files and servers](guide/en-15d-groups.png)
 
 ## 9. Settings
 
@@ -463,7 +538,7 @@ stays safe even from future quantum computers.
 
 ### On phones: KobriSH Pro
 
-On a computer everything is free. On a phone, **KobriSH Pro** unlocks five things; the rest is free:
+On a phone, **KobriSH Pro** unlocks these; the rest is free:
 
 | | Without Pro | With Pro |
 |---|---|---|
@@ -471,7 +546,12 @@ On a computer everything is free. On a phone, **KobriSH Pro** unlocks five thing
 | [Categories](#categories) | One plain list | Yes |
 | [Services](#services) | No | Yes |
 | [Saved folders](#moving-through-folders) | No | Yes |
+| Saved servers | 7 | Any number |
 | Servers connected at the same time | 5 | Any number |
+| [Servers from a CSV file](#many-servers-from-a-file) | No | Yes |
+| [Uploading to several servers at once](#8-transfers) | One server at a time | Yes |
+| [Commands](#commands-on-many-servers) | No | Yes |
+| [Copying from one server to another](#working-with-files) | No (on one server, and with the phone: yes) | Yes |
 
 You pick the amount (from US$2.99), paid once through the app store, and every amount unlocks the same Pro for good.
 **Settings › Sync › KobriSH Pro** offers it from the start and says how many free days of sync are left. KobriSH
@@ -479,7 +559,8 @@ reminds you once, three days before they end. On a new phone with the same Googl
 unlocks by itself.
 
 Without Pro nothing is lost: your data stays on the phone, and categories and saved folders that came from your computer are kept until
-you unlock them. Several terminals on one server count as one connection, and KobriSH never closes a connection to
+you unlock them. If you have more than 7 servers, or sync brings more, all of them stay and work: only adding another one
+needs Pro. Several terminals on one server count as one connection, and KobriSH never closes a connection to
 make room: it asks which one to disconnect.
 
 | Before the first sync | After the free days |
@@ -495,6 +576,7 @@ make room: it asks which one to disconnect.
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste |
 | Ctrl+Shift+T / Ctrl+Shift+W | New tab / close the tab, or a part of a split one |
 | Ctrl+Shift+E / Ctrl+Shift+O | Split right / down |
+| Ctrl+Shift+X | Maximize a part of a split tab / show all parts again |
 | Alt + arrows | Go to another part of a split tab (Mac: ⌥⌘ + arrows) |
 | Ctrl+PgUp / Ctrl+PgDn, Alt+1…9 | Switch tabs |
 | Ctrl+Shift+F | Find |
@@ -531,6 +613,7 @@ On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
 | Ctrl+S | Save |
 | Ctrl+F | Find |
 | Enter, F3 / Shift+Enter, Shift+F3 | Next / previous match |
+| Ctrl+Home / Ctrl+End | First / last line |
 | Tab | Indent |
 
 ### Everywhere
