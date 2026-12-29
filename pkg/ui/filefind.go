@@ -14,7 +14,6 @@ func (b *Browser) openFind() {
 	if b.find == nil {
 		b.find = newField("", true)
 	}
-	b.find.Hint = i18n.T("files.search")
 	b.finding, b.findFocus = true, true
 }
 
@@ -73,6 +72,7 @@ func (b *Browser) findBar(gtx C) D {
 		return D{}
 	}
 	th := b.u.th
+	b.find.Hint = i18n.T("files.search")
 	return th.Inset(0, 8, 6, 10).Layout(gtx, func(gtx C) D {
 		return th.Row(gtx, layout.Middle,
 			flexed(1, func(gtx C) D { return b.find.Layout(gtx, th) }),

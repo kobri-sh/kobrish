@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 )
 
 func TestFindAll(t *testing.T) {
@@ -140,5 +142,52 @@ func TestLargeFileFrames(t *testing.T) {
 	t.Logf("first frame %v, then %v and %.0f allocations; %d hits", first, each, n, len(es.find.hits))
 	if limit := 60 * time.Millisecond; each > limit && os.Getenv("CI") == "" {
 		t.Errorf("a frame takes %v", each)
+	}
+}
+
+// TestEditorScrollBar drags the bar to the last line, and Ctrl+End goes there.
+func TestEditorScrollBar(t *testing.T) {
+	e, frame := openEditor(t)
+	es := &e.u.editorScr
+	frame()
+	if off, view, full := es.ed.ScrollView(); off != 0 || full > view {
+		t.Fatalf("short file: %d %d %d", off, view, full)
+	}
+	es.ed.SetText(strings.Repeat("x\n", 5000))
+	es.ed.SetCaret(0, 0)
+	frame()
+	frame()
+	atEnd := func() bool { off, view, full := es.ed.ScrollView(); return off >= full-view-1 }
+	if atEnd() {
+		t.Fatal("starts at the end")
+	}
+	w, h := int(1280*e.scale), int(820*e.scale)
+	x := float32(w - 7)
+	top := float32(h) / 3
+	at := func(y float32) f32.Point { return f32.Pt(x, y) }
+	e.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at(top)})
+	frame()
+	e.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at(top)})
+	frame()
+	for y := top; y < float32(h); y += 20 {
+		e.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at(y)})
+		frame()
+	}
+	e.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at(float32(h) - 1)})
+	frame()
+	if !atEnd() {
+		t.Error("dragged down, but not at the end")
+	}
+	if c, _ := es.ed.Selection(); c != 0 {
+		t.Errorf("the bar moved the caret to %d", c)
+	}
+	es.ed.SetCaret(0, 0)
+	frame()
+	frame()
+	e.router.Queue(key.Event{Name: key.NameEnd, Modifiers: key.ModShortcut, State: key.Press})
+	frame()
+	frame()
+	if !atEnd() {
+		t.Error("Ctrl+End doesn't go to the end")
 	}
 }

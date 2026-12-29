@@ -69,6 +69,8 @@ func (u *UI) termAction(s *Session, t *term.Terminal, a term.Action, arg string)
 			return false
 		}
 		u.splitTerm(s, t, a == term.SplitDown)
+	case term.ZoomPart:
+		return s.zoomPart()
 	case term.GoToPart:
 		return s.goPart(key.Name(arg))
 	case term.FindText:
@@ -128,6 +130,7 @@ func (u *UI) termMenu(s *Session, t *term.Terminal, url string) {
 	}
 	p.add("term.newtab", "Ctrl+Shift+T", act(term.NewTab))
 	if g := s.frontGroup(); g != nil && g.split() {
+		p.add("term.zoompart", "Ctrl+Shift+X", act(term.ZoomPart)).Checked = g.zoom != nil
 		p.add("term.closepart", "Ctrl+Shift+W", act(term.CloseTab))
 	} else {
 		p.add("term.closetab", "Ctrl+Shift+W", act(term.CloseTab))

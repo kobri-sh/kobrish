@@ -72,7 +72,7 @@ type Platform struct {
 	// turns update notices off (phones, dev builds, no repository yet).
 	UpdateURL string
 	// OpenFile opens a file in the system's default app for its type; nil
-	// when unsupported (phones). It is called from goroutines and may take a
+	// when unsupported (iOS). It is called from goroutines and may take a
 	// few seconds, to return ErrNoApp when no app takes the file.
 	OpenFile func(path string) error
 	// CacheDir holds temporary copies of server files open in other apps.
@@ -152,6 +152,8 @@ const (
 	PageHostEdit
 	PageEditor
 	PageServices
+	PageHostImport
+	PageRunMany
 	PageService
 )
 
@@ -201,6 +203,7 @@ type UI struct {
 	lastFrame atomic.Int64
 
 	park      parkState
+	fleets    atomic.Int32 // at work (fleet.go)
 	upd       updateState
 	updateOff atomic.Bool // mirrors prefs.UpdateCheckOff for the check loop
 
@@ -260,9 +263,14 @@ type UI struct {
 	tabs      serverTabs
 	drag      paneDrag
 	svcScr    servicesScreen
+	impScr    importScreen
+	sendScr   severalScreen
+	runScr    severalScreen
 	rootAsk   func() // gives up the sudo password being asked for (root.go)
 	shell     shellState
 	vsync     syncState // sync between devices (vaultsync.go)
+	adopted   bool      // the copies of the last run were looked at (openkeep.go)
+	proWhy    string    // what the user wanted when the Pro menu opened
 	proSheet  *Menu     // the Pro menu last opened, to refill it (proChanged)
 	bio       bioState  // unlocking with the fingerprint
 	proWait   time.Time // until then the Pro menu waits for prices (proWaiting)
@@ -307,6 +315,12 @@ func New(plat Platform, collection []font.FontFace) *UI {
 	if plat.CacheDir == "" {
 		u.plat.CacheDir = plat.DataDir
 	}
+	if u.mobile() && plat.OpenFile != nil {
+		u.tidyCopies()
+	}
+	if u.mobile() {
+		tidyPicked(u.plat.CacheDir)
+	}
 	if plat.WatchPro != nil && plat.ProState != nil {
 		u.hadPro = plat.ProState().Bought
 		plat.WatchPro(func() { u.post(u.proChanged) })
@@ -331,6 +345,7 @@ func (u *UI) CheckSystem() {
 	u.noteOpen() // the system may end a phone's app in the background without a word
 	u.flushSave()
 	u.checkBio()
+	u.lookOpened()
 	go func() {
 		dark, lang := false, ""
 		if u.plat.SystemDark != nil {
@@ -457,6 +472,7 @@ func (u *UI) unlocked(v *store.Vault) {
 	}
 	u.showUpdateToast()
 	u.nextAsk()
+	u.adoptOpened()
 	u.offerBio()
 	u.remindPro()
 }
@@ -554,6 +570,12 @@ func (u *UI) goBack() bool {
 	if u.page == PageFiles && u.class != expanded && u.active != nil && u.active.Remote != nil && u.phonePane().goBack() {
 		return true
 	}
+	if sc := u.severalNow(); sc != nil && sc.leaveGroup() {
+		return true
+	}
+	if u.page == PageTransfers && u.xferScr.back(u) {
+		return true
+	}
 	if n := len(u.back); n > 0 {
 		u.page = u.back[n-1]
 		u.back = u.back[:n-1]
@@ -615,9 +637,6 @@ func (u *UI) Layout(gtx C) D {
 	}
 	wasIdle := u.idle()
 	u.lastFrame.Store(time.Now().UnixNano())
-	if u.page != PageFiles || u.locked {
-		u.files.connect = nil // opened again, it is empty and takes the keyboard
-	}
 	u.drain()
 	u.syncTick()
 	u.noteUse()
@@ -684,6 +703,9 @@ func (u *UI) Layout(gtx C) D {
 	u.th.tipFrame()
 	u.handleGlobalKeys(gtx)
 	u.leaveSearch()
+	if u.class == expanded && u.active == nil && (u.page == PageFiles || u.page == PageTerminal) {
+		u.page = PageHome // the last server was closed
+	}
 	if u.pendingCopy != "" {
 		u.copyText(gtx, u.pendingCopy)
 		u.pendingCopy = ""
@@ -848,7 +870,11 @@ func (u *UI) Shutdown() {
 
 // disconnectAll closes every connection and the files opened from them.
 func (u *UI) disconnectAll() {
-	u.clearOpened()
+	if u.mobile() {
+		u.leaveOpened() // the other app may still have them (openkeep.go)
+	} else {
+		u.clearOpened()
+	}
 	for id := range u.tunnels {
 		u.stopTunnel(id)
 	}

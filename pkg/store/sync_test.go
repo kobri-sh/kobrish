@@ -149,6 +149,8 @@ func TestSyncTwoDevices(t *testing.T) {
 	b.ToggleBookmark(bweb.ID, "/srv", "srv")
 	b.Settings.DownloadDir = "/sdcard/Download"
 	b.Settings.FoldedCats, b.Settings.StartFresh = []string{NoCategory}, true
+	b.Settings.AtOnce = 9
+	b.Settings.OpenFolders = []string{bweb.ID}
 	b.Open = &OpenState{Front: "x"}
 	b.Settings.TermFontSize = 12
 	join, err := JoinSyncConfig(bweb.ID, "", a.Sync.Code())
@@ -170,7 +172,7 @@ func TestSyncTwoDevices(t *testing.T) {
 		t.Fatalf("bookmark %+v", bm)
 	}
 	if b.Settings.TermFontSize != 17 || b.Settings.DownloadDir != "/sdcard/Download" || !b.Folded("") ||
-		!b.Settings.StartFresh || b.Shared().Settings.StartFresh || b.Open == nil || b.Shared().Open != nil {
+		b.Settings.AtOnce != 9 || b.Shared().Settings.AtOnce != 0 || !b.Settings.StartFresh || b.Shared().Settings.StartFresh || len(b.Settings.OpenFolders) != 1 || b.Shared().Settings.OpenFolders != nil || b.Open == nil || b.Shared().Open != nil {
 		t.Fatalf("settings %+v", b.Settings)
 	}
 	if h, _ := b.Host(web.ID); h.KeyID != k.ID {

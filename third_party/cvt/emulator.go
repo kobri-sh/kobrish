@@ -21,8 +21,9 @@ type Logger interface {
 type Emulator struct {
 	handlers
 
-	// The terminal's indexed 256 colors.
-	colors [256]color.Color
+	// The terminal's indexed 256 colors, nil until one is changed (kobrish: 4 KiB
+	// for each terminal otherwise).
+	colors *[256]color.Color
 
 	// Both main and alt screens and a pointer to the currently active screen.
 	scrs [2]Screen
@@ -486,7 +487,10 @@ func (e *Emulator) IndexedColor(i int) color.Color {
 		return nil
 	}
 
-	c := e.colors[i]
+	var c color.Color
+	if e.colors != nil {
+		c = e.colors[i]
+	}
 	if c == nil {
 		// Return the default color.
 		return ansi.IndexedColor(i)
@@ -502,6 +506,12 @@ func (e *Emulator) SetIndexedColor(i int, c color.Color) {
 		return
 	}
 
+	if e.colors == nil {
+		if c == nil {
+			return
+		}
+		e.colors = new([256]color.Color)
+	}
 	e.colors[i] = c
 }
 

@@ -45,6 +45,7 @@ type Server struct {
 	mu         sync.Mutex
 	kex        []string // see SetKeyExchanges
 	change     func(*ssh.ServerConfig)
+	lang       string
 	authorized []ssh.PublicKey
 	ln         net.Listener
 }
@@ -116,6 +117,13 @@ func (s *Server) Change(f func(*ssh.ServerConfig)) {
 	s.mu.Lock()
 	s.change = f
 	s.mu.Unlock()
+}
+
+// Lang is the LANG a client sent last.
+func (s *Server) Lang() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lang
 }
 
 // Authorize allows key to log in.
@@ -217,6 +225,12 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 				r.Reply(true, nil)
 			}
 		case "env":
+			var kv struct{ Name, Value string }
+			if ssh.Unmarshal(r.Payload, &kv) == nil && kv.Name == "LANG" {
+				s.mu.Lock()
+				s.lang = kv.Value
+				s.mu.Unlock()
+			}
 			r.Reply(true, nil)
 		case "subsystem":
 			name := string(r.Payload[4:])

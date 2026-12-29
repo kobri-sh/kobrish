@@ -1,0 +1,107 @@
+package ui
+
+import (
+	"image"
+	"image/color"
+
+	"gioui.org/layout"
+	"gioui.org/widget"
+)
+
+// What the pages about several servers have in common: adding them from a file
+// (hostimport.go), uploading to them (sendmany.go) and running a command on
+// them (runmany.go). All of it is part of Pro on phones.
+
+// actionPage is a page with its main button at the bottom, in reach however
+// many servers are listed.
+func (u *UI) actionPage(gtx C, bar *appBarState, list *widget.List, title, sub string, items []layout.Widget, action layout.Widget, tools ...barAction) D {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		flexed(1, func(gtx C) D { return u.pageScaffold(gtx, bar, list, title, sub, items, nil, tools...) }),
+		rigid(func(gtx C) D { return divider(gtx, u.th) }),
+		rigid(func(gtx C) D {
+			return layout.UniformInset(10).Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Center.Layout(gtx, func(gtx C) D {
+					gtx.Constraints.Min.X = 0
+					return action(gtx)
+				})
+			})
+		}),
+	)
+}
+
+// formCard has the settings of such a page, one below the other.
+func formCard(gtx C, th *Theme, rows ...layout.Widget) D {
+	return card(gtx, th, func(gtx C) D {
+		return layout.UniformInset(14).Layout(gtx, func(gtx C) D {
+			var ch []layout.FlexChild
+			for i, w := range rows {
+				if i > 0 {
+					ch = append(ch, spacerH(12))
+				}
+				ch = append(ch, rigid(w))
+			}
+			return th.Col(gtx, ch...)
+		})
+	})
+}
+
+// sideBySide puts a and b beside each other where there is room.
+func (u *UI) sideBySide(gtx C, a, b layout.Widget) D {
+	if u.class == compact {
+		return u.th.Col(gtx, rigid(a), spacerH(12), rigid(b))
+	}
+	return u.th.Row(gtx, layout.Start, flexed(1, a), spacerW(14), flexed(1, b))
+}
+
+// rowTag is a short state at the end of a row.
+func rowTag(gtx C, th *Theme, s string, c color.NRGBA) D {
+	return box(gtx, 9, withAlpha(c, 28), withAlpha(c, 60), func(gtx C) D {
+		return layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx, func(gtx C) D { return th.Text(gtx, 12, s, c, false) })
+	})
+}
+
+// severalRow is a server in one of these lists: lead, name and address, and a
+// tag. below, if not nil, comes under them.
+func severalRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol color.NRGBA, below layout.Widget) D {
+	return card(gtx, th, func(gtx C) D {
+		return th.Inset(8, 12, 8, 8).Layout(gtx, func(gtx C) D {
+			ch := []layout.FlexChild{rigid(func(gtx C) D {
+				gtx.Constraints.Min.Y = gtx.Dp(40)
+				return th.Row(gtx, layout.Middle,
+					rigid(func(gtx C) D {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
+						return layout.Center.Layout(gtx, lead)
+					}),
+					spacerW(8),
+					flexed(1, func(gtx C) D {
+						gtx.Constraints.Min.Y = 0
+						return Fill(gtx, func(gtx C) D {
+							return th.Col(gtx,
+								rigid(func(gtx C) D { return th.Name(gtx, 15, name, th.P.Text, true) }),
+								rigid(func(gtx C) D {
+									if sub == "" {
+										return D{}
+									}
+									return th.Name(gtx, 12, sub, th.P.TextSec, false)
+								}),
+							)
+						})
+					}),
+					rigid(func(gtx C) D {
+						if tag == "" {
+							return D{}
+						}
+						gtx.Constraints.Min.Y = 0
+						gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(180))
+						return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx C) D { return rowTag(gtx, th, tag, tagCol) })
+					}),
+				)
+			})}
+			if below != nil {
+				ch = append(ch, spacerH(8), rigid(below))
+			}
+			return th.Col(gtx, ch...)
+		})
+	})
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Renders the pictures of docs/user-guide*.md (TestGuideShots) into docs/guide/, and the
-# README pictures into docs/screenshots/ (and ../kobrish-mobile/docs/screenshots/),
+# README pictures into docs/screenshots/ (and ../kobrish-mobile/docs/screenshots/, with
+# Google Play's in ../kobrish-mobile/docs/store/),
 # inside a bwrap sandbox: an invented home folder (/home/demo), computer name
 # (laptop) and server folder (/var/www/my-website), so no picture shows the real
 # ones. Needs bwrap and a GPU or Mesa for Gio's headless window.
@@ -37,6 +38,11 @@ for lang in en ar; do
     rm -f "$work/out/$lang-readme-mobile-$s.png"
   done
 done
+# Google Play's pictures: put into their frames in the mobile repository.
+if [ -d ../kobrish-mobile/docs/store ]; then
+  python3 ../kobrish-mobile/scripts/store-pictures.py "$work/out"
+fi
+rm -f "$work/out"/*-store-*.png
 mkdir -p docs/guide
 n=0
 for f in "$work/out"/*.png; do

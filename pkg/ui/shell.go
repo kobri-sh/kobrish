@@ -60,7 +60,7 @@ func (u *UI) layoutShell(gtx C) D {
 // fullScreenPage reports pages that hide the bottom navigation on phones.
 func fullScreenPage(p Page) bool {
 	switch p {
-	case PageTerminal, PageEditor, PageHostEdit:
+	case PageTerminal, PageEditor, PageHostEdit, PageHostImport:
 		return true
 	}
 	return false
@@ -140,9 +140,13 @@ func (u *UI) railItems() []navItem {
 		{icon: icKey, label: i18n.T("nav.keys"), page: PageKeys},
 		{icon: icSwap, label: i18n.T("nav.tunnels"), page: PageTunnels},
 		{icon: icHistory, label: transfers, page: PageTransfers},
+		{icon: icTerminal, label: i18n.T("nav.commands"), page: PageRunMany},
 		{icon: icAdd, label: i18n.T("nav.addhost"), act: u.startNewHost},
 	}
-	if u.class != expanded { // there the terminal is beside the files
+	if u.class == expanded { // there the tabs lead to the servers, and the terminal is beside the files
+		items = slices.Delete(items, 1, 2)
+	} else {
+		items[slices.IndexFunc(items, func(it navItem) bool { return it.page == PageRunMany })].icon = icTerminalRaw // the other is Terminals here
 		items = slices.Insert(items, 1, navItem{icon: icTerminal, label: i18n.T("nav.terminals"), page: PageTerminal})
 	}
 	return items

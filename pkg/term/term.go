@@ -155,6 +155,7 @@ const (
 	FullScreen
 	SplitRight
 	SplitDown
+	ZoomPart
 	GoToPart // arg: the name of an arrow key
 	OpenURL  // arg: the address
 )
@@ -1218,6 +1219,8 @@ func (t *Terminal) shortcut(gtx layout.Context, e key.Event) bool {
 			return t.act(SplitRight, "")
 		case "O":
 			return t.act(SplitDown, "")
+		case "X":
+			return t.act(ZoomPart, "")
 		case "G":
 			return t.act(FindNext, "")
 		case "H":

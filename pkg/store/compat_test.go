@@ -210,3 +210,32 @@ func TestUpgradesRunInOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestFolderOrder: the order of the saved folders survives a merge with a device
+// that knows them in another order.
+func TestFolderOrder(t *testing.T) {
+	d := NewData()
+	for _, p := range []string{"/a", "/b", "/c"} {
+		d.ToggleBookmark("h", p, p[1:])
+	}
+	d.ToggleBookmark("other", "/x", "x")
+	names := func(d *Data) (out string) {
+		for _, b := range d.Folders("h") {
+			out += b.Name
+		}
+		return
+	}
+	if names(d) != "abc" {
+		t.Fatal(names(d))
+	}
+	d.MoveBookmark(d.Folders("h")[2].ID, 0)
+	d.MoveBookmark("gone", 0)
+	d.MoveBookmark(d.Folders("h")[1].ID, 99)
+	if names(d) != "cba" || len(d.Bookmarks) != 4 {
+		t.Fatalf("%s, %d", names(d), len(d.Bookmarks))
+	}
+	d.Bookmarks[0], d.Bookmarks[2] = d.Bookmarks[2], d.Bookmarks[0]
+	if names(d) != "cba" {
+		t.Errorf("after a merge: %s", names(d))
+	}
+}

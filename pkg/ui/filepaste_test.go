@@ -38,7 +38,11 @@ func (p *pasteEnv) press(n key.Name, m key.Modifiers) {
 func (p *pasteEnv) wait(what string, ok func() bool) {
 	p.t.Helper()
 	if !pump(p.t, p.u, 5*time.Second, func() bool { p.frame(p.w, p.h); return ok() }) {
-		p.t.Fatalf("timed out: %s (modal %T, toast %q)", what, p.u.modal, p.u.toast.msg)
+		title := ""
+		if d, ok := p.u.modal.(*Dialog); ok {
+			title = d.Title
+		}
+		p.t.Fatalf("timed out: %s (modal %T %q, toast %q)", what, p.u.modal, title, p.u.toast.msg)
 	}
 }
 

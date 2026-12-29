@@ -207,6 +207,30 @@ func TestCategoryMenuInFavorites(t *testing.T) {
 	}
 }
 
+// "General" connects like a category, but can't be renamed, moved or deleted.
+func TestGeneralMenu(t *testing.T) {
+	e, u := openEnv(t)
+	u.page = PageHome
+	work := u.data.AddCategory("Work")
+	u.setCategory("h2", work.ID)
+	groups, _ := u.home.groups(u)
+	e.frame(1280, 800)
+	u.home.cats.rows[""].more.Click()
+	e.frame(1280, 800)
+	if m, ok := u.modal.(*Menu); !ok || m.Title != i18n.T("cat.none") || !offersConnect(u) {
+		t.Fatalf("no menu to connect General: %#v", u.modal)
+	}
+	for _, l := range []string{"action.rename", "action.delete", "cat.up", "cat.down"} {
+		if item(t, u, i18n.T(l)) != nil {
+			t.Errorf("General offers %s", l)
+		}
+	}
+	item(t, u, i18n.T("cat.select"))()
+	if n := len(groups[len(groups)-1].hosts); len(u.chosenHosts()) != n {
+		t.Errorf("%d selected, want %d", len(u.chosenHosts()), n)
+	}
+}
+
 func TestAddServersToCategory(t *testing.T) {
 	e, u := openEnv(t)
 	work, home := u.data.AddCategory("Work"), u.data.AddCategory("Home")
@@ -355,4 +379,58 @@ func TestConnectionLimit(t *testing.T) {
 		t.Fatalf("an automatic reconnect was stopped: %v", s.State)
 	}
 	u.Shutdown()
+}
+
+// TestDisconnectAll closes the tabs of one category only, and asks if something
+// runs in one of them.
+func TestDisconnectAll(t *testing.T) {
+	e, _ := newShotEnv(t, t.TempDir(), "en", "light", 1)
+	u := e.u
+	u.plat.Mobile = false
+	v, err := store.Open(u.plat.DataDir, "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.unlocked(v)
+	t.Cleanup(u.Shutdown)
+	work := u.data.AddCategory("Work")
+	u.setCategory("h1", work.ID)
+	host, _ := u.data.Host("h1")
+	s := u.connect(host, nil)
+	if !pump(t, u, 5*time.Second, func() bool { return s.connected() && s.Remote != nil }) {
+		t.Fatal("no connection")
+	}
+	other, _ := u.data.Host("h2")
+	x := &Session{u: u, ID: 77, Host: other, State: sFailed}
+	u.sessions = append(u.sessions, x)
+	menu := func(c store.Category) {
+		groups, _ := u.home.groups(u)
+		u.categoryMenu(c, groups)
+	}
+	label := i18n.F("cat.disconnectall", 1)
+
+	rt := &runningTunnel{sess: s}
+	u.tunnels["t"] = rt
+	menu(work)
+	item(t, u, label)()
+	d, ok := u.modal.(*Dialog)
+	if !ok || !strings.Contains(d.Message, s.Host.Title()) || !strings.Contains(d.Message, i18n.T("close.tunnel")) || len(u.sessions) != 2 {
+		t.Fatalf("closed without asking: %#v, %d open", u.modal, len(u.sessions))
+	}
+	u.modal = nil
+	delete(u.tunnels, "t")
+	menu(work)
+	item(t, u, label)()
+	if u.modal != nil || len(u.sessions) != 1 || u.sessions[0] != x {
+		t.Fatalf("%d open", len(u.sessions))
+	}
+	menu(work)
+	if item(t, u, label) != nil {
+		t.Error("offered with nothing open")
+	}
+	menu(store.Category{})
+	item(t, u, label)() // one that failed has a tab too
+	if len(u.sessions) != 0 {
+		t.Error("the tab of a failed server stays")
+	}
 }

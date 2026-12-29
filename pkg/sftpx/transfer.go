@@ -71,6 +71,9 @@ func (j *Job) Progress(n int64) { j.done.Add(n) }
 // Skip counts something that was left out: a link, a device.
 func (j *Job) Skip() { j.skipped.Add(1) }
 
+// Bytes returns how much was transferred, and of how much, as far as known.
+func (j *Job) Bytes() (done, total int64) { return j.done.Load(), j.total.Load() }
+
 // Resuming reports whether this run is a retry that may continue partial files.
 func (j *Job) Resuming() bool { return j.resume }
 

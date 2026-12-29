@@ -10,6 +10,20 @@ import (
 // tunnels; sync's own connection doesn't count.
 const freeConns = 5
 
+// freeHosts is how many servers can be saved on a phone without Pro (decided
+// 2026-12-29). Only adding stops there: more that are there already, or that
+// sync brings, stay and work like the others.
+const freeHosts = 7
+
+// roomToSave reports whether one more server may be added, or offers Pro.
+func (u *UI) roomToSave() bool {
+	if u.proFeatures() || len(u.data.Hosts) < freeHosts {
+		return true
+	}
+	u.proFor(i18n.F("limit.hosts", freeHosts))
+	return false
+}
+
 // otherConns lists the open sessions that count, but for the one to hostID.
 func (u *UI) otherConns(hostID string) []*Session {
 	var out []*Session
@@ -65,6 +79,7 @@ func (u *UI) browse(h store.Host, dir string) {
 		then = func(s *Session) {
 			if s.Remote != nil {
 				s.Remote.open(dir)
+				s.termTo(dir)
 			}
 		}
 	}

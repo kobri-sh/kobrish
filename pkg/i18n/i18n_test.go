@@ -137,7 +137,7 @@ func TestNoOrphanArabic(t *testing.T) {
 		if HasEnglish(k) {
 			continue
 		}
-		if i := strings.LastIndex(k, "."); i > 0 && (strings.HasSuffix(k, ".two") || strings.HasSuffix(k, ".few")) && HasEnglish(k[:i]+".other") {
+		if i := strings.LastIndex(k, "."); i > 0 && (strings.HasSuffix(k, ".two") || strings.HasSuffix(k, ".few") || strings.HasSuffix(k, ".hundred")) && HasEnglish(k[:i]+".other") {
 			continue
 		}
 		t.Errorf("arabic key %q has no English source", k)

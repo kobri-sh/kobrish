@@ -379,10 +379,29 @@ type Menu struct {
 	Title    string
 	Subtitle string
 	Lead     Icon
+	Points   []string // above the items, scrolled with them: what an offer holds
+	Note     string   // below the points
 	Items    []MenuItem
 	clicks   widgetClicks
 	list     widget.List
 	at       *f32.Point // where it opened, on desktop
+}
+
+func (m *Menu) points(gtx C, th *Theme) D {
+	var rows []layout.FlexChild
+	for _, p := range m.Points {
+		rows = append(rows, rigid(func(gtx C) D {
+			return th.Inset(0, 0, 7, 0).Layout(gtx, func(gtx C) D {
+				return th.Row(gtx, layout.Start,
+					rigid(func(gtx C) D { return drawIcon(gtx, icCheck, 18, th.P.Primary) }),
+					spacerW(10),
+					flexed(1, func(gtx C) D { return th.Wrap(gtx, 14, p, th.P.Text) }),
+				)
+			})
+		}))
+	}
+	rows = append(rows, rigid(func(gtx C) D { return th.Wrap(gtx, 13, m.Note, th.P.TextSec) }))
+	return th.Inset(2, 14, 10, 14).Layout(gtx, func(gtx C) D { return th.Col(gtx, rows...) })
 }
 
 // popup reports whether m is laid out at the pointer.
@@ -503,7 +522,21 @@ func (m *Menu) Layout(gtx C, u *UI) D {
 						}),
 						rigid(func(gtx C) D { // rigid: the sheet wraps its items (and scrolls when long)
 							m.list.Axis = layout.Vertical
-							return m.list.Layout(gtx, len(m.Items), func(gtx C, i int) D {
+							n, points, first := len(m.Items), -1, 0
+							if len(m.Points) > 0 {
+								// On a low screen below the items: these would be out of sight.
+								if points = 0; full.Constraints.Max.Y < gtx.Dp(420) {
+									points = n
+								} else {
+									first = 1
+								}
+								n++
+							}
+							return m.list.Layout(gtx, n, func(gtx C, i int) D {
+								if i == points {
+									return m.points(gtx, th)
+								}
+								i -= first
 								it := m.Items[i]
 								c := th.P.Text
 								if it.Danger {

@@ -259,3 +259,87 @@ func TestSplitSaved(t *testing.T) {
 		t.Error("a wrong share")
 	}
 }
+
+// TestZoomPart: one part fills the tab, the others go on, and all come back as
+// they were.
+func TestZoomPart(t *testing.T) {
+	e, _, s, wait := criticalEnv(t, false)
+	u := e.u
+	u.shell.dockMax = true
+	wait("shell", func() bool { return s.opening == 0 && len(s.Terms) == 1 && u.splitDp > 0 })
+	x := func() {
+		e.router.Queue(key.Event{Name: "X", Modifiers: key.ModCtrl | key.ModShift, State: key.Press})
+	}
+	left := s.Terms[0]
+	if u.termAction(s, left.t, term.ZoomPart, "") {
+		t.Error("the key was taken from the shell of a tab that isn't split")
+	}
+	right := splitOn(e, s, wait, "E")
+	low := splitOn(e, s, wait, "O")
+	wait("drawn", func() bool { return partRect(low).Dy() > 0 })
+	g := left.in
+	wait("sizes", func() bool { c0, _ := left.t.Size(); c1, _ := low.t.Size(); return c0 < 90 && c1 < 90 })
+	c0, r0 := low.t.Size()
+	lc, lr := left.t.Size()
+	x()
+	wait("not zoomed", func() bool {
+		c, r := low.t.Size()
+		return g.zoom == low && c > c0*3/2 && r > r0*3/2 && len(*u.shownTerms.Load()) == 1 && low.t.Focused()
+	})
+	if c, r := left.t.Size(); c != lc || r != lr || !left.t.Alive() {
+		t.Errorf("the hidden part became %d×%d", c, r)
+	}
+	x()
+	wait("not back", func() bool {
+		c, r := low.t.Size()
+		return g.zoom == nil && c == c0 && r == r0 && len(*u.shownTerms.Load()) == 3
+	})
+	x()
+	wait("not zoomed again", func() bool { return g.zoom == low })
+	u.termScr.unzoom.Click()
+	wait("the mark doesn't bring them back", func() bool { return g.zoom == nil })
+	x()
+	wait("zoom", func() bool { return g.zoom == low })
+	e.router.Queue(key.Event{Name: key.NameUpArrow, Modifiers: key.ModAlt, State: key.Press})
+	wait("the arrow doesn't lead out", func() bool { return g.zoom == nil && right.t.Focused() })
+	x()
+	wait("zoom", func() bool { return g.zoom == right })
+	s.shellEnded(low.t, nil) // one that is hidden ends
+	wait("ended", func() bool { return len(s.Terms) == 2 })
+	if g.zoom != right {
+		t.Error("the end of another part brought them back")
+	}
+	splitOn(e, s, wait, "O")
+	if g.zoom != nil {
+		t.Error("still zoomed after splitting")
+	}
+	x()
+	wait("zoom", func() bool { return g.zoom != nil })
+	u.termAction(s, s.activeTerm(), term.CloseTab, "")
+	if g.zoom != nil || len(s.Terms) != 2 {
+		t.Error("still zoomed after closing it")
+	}
+	x()
+	wait("zoom", func() bool { return g.zoom != nil })
+	for _, tab := range g.root.parts() {
+		if tab != g.zoom {
+			s.shellEnded(tab.t, nil)
+			break
+		}
+	}
+	wait("ended", func() bool { return len(s.Terms) == 1 })
+	if g.zoom != nil {
+		t.Error("the only part counts as zoomed")
+	}
+}
+
+// TestOnePlus: the panel's "+" goes while the row of tabs, which has one, shows.
+func TestOnePlus(t *testing.T) {
+	e, _, s, wait := criticalEnv(t, false)
+	ts := &e.u.termScr
+	wait("shell", func() bool { return s.opening == 0 && len(s.Terms) == 1 })
+	ts.dockAdd.Click()
+	wait("no second tab", func() bool { return s.opening == 0 && len(s.groups()) == 2 })
+	ts.addTab.Click()
+	wait("no third tab", func() bool { return s.opening == 0 && len(s.groups()) == 3 })
+}

@@ -219,3 +219,12 @@ func TestListFollowsShell(t *testing.T) {
 	tm.SendText("rm " + dir + "/made\r")
 	wait("the removed file is still shown", func() bool { return !b.has(dir + "/made") })
 }
+
+func (b *Browser) has(path string) bool {
+	for _, e := range b.entries {
+		if e.Path == path {
+			return true
+		}
+	}
+	return false
+}

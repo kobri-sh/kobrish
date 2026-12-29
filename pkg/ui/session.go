@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -128,22 +130,34 @@ func (s *Session) lost() bool {
 }
 
 // knownHosts adapts pinned keys for the dial goroutine: it reads a snapshot
-// and writes back through the UI goroutine.
+// and writes back through the UI goroutine. Connections to many servers share
+// one, so a key accepted for the first is known to those after it.
 type knownHosts struct {
 	u    *UI
+	mu   sync.Mutex
 	snap map[string]store.KnownHost
 }
 
 func (k *knownHosts) Lookup(h string) (string, string, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	v, ok := k.snap[h]
 	return v.Type, v.Key, ok
 }
 
 func (k *knownHosts) Pin(h, t, b, fp string) {
+	v := store.KnownHost{Host: h, Type: t, Key: b, Fingerprint: fp, Added: time.Now()}
+	k.note(v)
 	k.u.post(func() {
-		k.u.data.PutKnownHost(store.KnownHost{Host: h, Type: t, Key: b, Fingerprint: fp, Added: time.Now()})
+		k.u.data.PutKnownHost(v)
 		k.u.save()
 	})
+}
+
+func (k *knownHosts) note(v store.KnownHost) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.snap[v.Host] = v
 }
 
 // connect opens (or focuses) a session to host. then runs once connected. It
@@ -204,6 +218,17 @@ func (u *UI) connectOr(h store.Host, then func(*Session), again func()) *Session
 // hostConfig is how to connect to h. An unknown or changed host key is
 // shown to the user until ctx ends.
 func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) {
+	return u.hostConfigFor(ctx, h, &dialCache{})
+}
+
+// dialCache is what connections to many servers share: keys that took time to
+// unlock, and the known hosts.
+type dialCache struct {
+	signers map[string]ssh.Signer // by the key's ID
+	known   *knownHosts
+}
+
+func (u *UI) hostConfigFor(ctx context.Context, h store.Host, cache *dialCache) (sshx.Config, error) {
 	cfg := sshx.Config{
 		Addr: h.Addr, Port: h.Port, User: h.User,
 		KeepAlive: time.Duration(u.data.Settings.KeepAliveSec) * time.Second,
@@ -225,9 +250,16 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 		if !ok {
 			return cfg, errors.New(i18n.T("err.keymissing"))
 		}
-		signer, err := sshx.ParseSigner(k.PrivatePEM, k.Passphrase)
-		if err != nil {
-			return cfg, err
+		signer := cache.signers[k.ID]
+		if signer == nil {
+			var err error
+			if signer, err = sshx.ParseSigner(k.PrivatePEM, k.Passphrase); err != nil {
+				return cfg, err
+			}
+			if cache.signers == nil {
+				cache.signers = map[string]ssh.Signer{}
+			}
+			cache.signers[k.ID] = signer
 		}
 		cfg.Signer = signer
 		cfg.Password = h.Password // optional fallback / 2FA
@@ -237,11 +269,14 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 	default:
 		cfg.Password = h.Password
 	}
-	snap := map[string]store.KnownHost{}
-	for _, k := range u.data.KnownHosts {
-		snap[k.Host] = k
+	if cache.known == nil {
+		snap := map[string]store.KnownHost{}
+		for _, k := range u.data.KnownHosts {
+			snap[k.Host] = k
+		}
+		cache.known = &knownHosts{u: u, snap: snap}
 	}
-	cfg.KnownHosts = &knownHosts{u: u, snap: snap}
+	cfg.KnownHosts = cache.known
 	cfg.ConfirmHostKey = func(req sshx.HostKeyRequest) bool {
 		reply := make(chan bool, 1)
 		u.post(func() { u.askConn(ctx, func() { u.showHostKeyDialog(req, reply) }) })
@@ -443,6 +478,7 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 			if missing != "" {
 				u.toastMsg(i18n.F("files.startgone", missing))
 			}
+			u.sendOpened(s.Host.ID)
 			after := s.after
 			s.after = nil
 			for _, f := range after {
@@ -835,6 +871,52 @@ func (s *Session) showShell(dir string) {
 	}
 	s.u.showTerminal()
 	s.activeTerm().RequestFocus(false)
+}
+
+// termTo takes the terminal beside the files on a computer to a saved folder that
+// was opened: the one in front if its shell waits at an empty prompt, else one
+// that is there already or a new one. What runs or is half typed is left alone,
+// and so are the keyboard, a minimized panel and a server without terminals.
+func (s *Session) termTo(dir string) {
+	if s.u.class != expanded || !s.connected() || s.reviving > 0 || s.opening > 0 {
+		return
+	}
+	if s.want != nil && len(s.want.Terms) > 0 { // still to be opened again
+		if !s.shellAsked {
+			s.want.Terms[max(0, min(s.want.Term, len(s.want.Terms)-1))].Dir = dir
+		}
+		return
+	}
+	if s.activeTerm() == nil {
+		return // launchLayout starts the first one there
+	}
+	idle := func(tab *termTab) (at string, ok bool) {
+		if at, ok = tab.t.Idle(); !ok {
+			return "", false
+		}
+		if at == "" {
+			at = s.termDir(tab.t)
+		}
+		if rest, home := strings.CutPrefix(at, "~"); home && s.home != "" {
+			at = path.Join(s.home, rest)
+		}
+		return at, true
+	}
+	front := s.Terms[s.ActiveTerm]
+	if at, ok := idle(front); ok {
+		if at != dir {
+			front.t.SendText(" cd " + quoteDir(dir) + "\r")
+			front.dir = dir
+		}
+		return
+	}
+	for _, tab := range s.Terms {
+		if at, ok := idle(tab); ok && at == dir {
+			s.setFront(tab)
+			return
+		}
+	}
+	s.startShell(dir, "", nil)
 }
 
 // launchLayout sets up the desktop file page the first time it shows a

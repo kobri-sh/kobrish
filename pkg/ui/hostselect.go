@@ -171,11 +171,13 @@ func (u *UI) hostSelClicks(gtx C, chosen []store.Host) {
 	}
 	if s.discBtn.Clicked(gtx) {
 		s.clear()
+		var open []*Session
 		for _, h := range chosen {
 			if x := u.liveSession(h.ID); x != nil {
-				x.close()
+				open = append(open, x)
 			}
 		}
+		u.askCloseAll(open)
 	}
 	if s.delBtn.Clicked(gtx) {
 		u.deleteHosts(chosen)
@@ -201,6 +203,9 @@ func (u *UI) hostSelActions(chosen []store.Host) []selAction {
 // chosenMenu has what is used less often than the buttons.
 func (u *UI) chosenMenu(chosen []store.Host) {
 	m := &Menu{Title: i18n.F("files.selected", len(chosen))}
+	if len(chosen) > 1 {
+		m.Items = append(m.Items, u.severalItems(chosen)...)
+	}
 	fav := 0
 	cat := chosen[0].Category
 	for _, h := range chosen {

@@ -181,32 +181,40 @@ func (t *Terminal) dirAt(prompt string) string {
 
 // notePrompt reads the prompt before the first key of a command goes out.
 func (t *Terminal) notePrompt() {
-	if !t.unread.CompareAndSwap(true, false) {
-		return
+	if t.unread.CompareAndSwap(true, false) {
+		t.readPrompt(true)
 	}
+}
+
+// readPrompt notes the prompt on the screen. Read while nobody typed yet, one
+// that isn't there is left for later.
+func (t *Terminal) readPrompt(typed bool) {
 	t.emu.Locked(func(e *cvt.Emulator) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		if !t.track.atPrompt || t.track.known {
+		if !t.track.atPrompt {
 			return
 		}
-		pos := e.CursorPosition()
-		_, top := lineAt(e, pos.Y)
-		var b strings.Builder
-		for y := top; y < pos.Y; y++ {
-			b.WriteString(rowText(e, y, e.Width()))
+		before, right := aroundCursor(e)
+		if typed || strings.TrimSpace(before) != "" {
+			t.track.enter(before, right != "")
 		}
-		b.WriteString(rowText(e, pos.Y, pos.X))
-		right := strings.TrimSpace(strings.TrimPrefix(rowText(e, pos.Y, e.Width()), rowText(e, pos.Y, pos.X)))
-		t.track.enter(b.String(), right != "")
 	})
 }
 
 // LeftOff is what the terminal was doing when its connection ended: the command
 // that was running, "" at a prompt or if it isn't known, and the folder it is
 // in, which can start with "~" ("" if unknown).
+//
+// It only looks, as it is asked now and then: Untouched stays as it is, or a
+// command that is about to be typed after a reconnect would be taken for unwanted.
 func (t *Terminal) LeftOff() (cmd, dir string) {
-	t.notePrompt()
+	t.mu.Lock()
+	read := t.track.atPrompt && !t.track.known && t.unread.Load()
+	t.mu.Unlock()
+	if read { // once for each prompt: it unpacks the screen of a terminal at rest
+		t.readPrompt(false)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	c := &t.track
@@ -219,6 +227,47 @@ func (t *Terminal) LeftOff() (cmd, dir string) {
 		return "", t.dirAt(c.prompt)
 	}
 	return "", c.dir
+}
+
+// Idle reports that the shell itself, not a program or another shell in it, waits
+// at a prompt where nothing is typed, so that a command can be typed for the
+// user. dir is its folder, as for LeftOff. When in doubt it isn't idle. It only
+// looks: Untouched stays as it is.
+func (t *Terminal) Idle() (dir string, ok bool) {
+	t.emu.Locked(func(e *cvt.Emulator) {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.altOn || t.closed.Load() {
+			return
+		}
+		c := t.track
+		before, right := aroundCursor(e)
+		if c.atPrompt && !c.known {
+			if !t.unread.Load() {
+				return
+			}
+			c.enter(before, right != "")
+		}
+		if !c.atPrompt || c.nested || c.unsure || c.running || right != "" ||
+			userAtHost.FindString(c.prompt) == "" || before != c.prompt {
+			return
+		}
+		dir, ok = t.dirAt(c.prompt), true
+	})
+	return dir, ok
+}
+
+// aroundCursor is the text of the line before the cursor and after it.
+func aroundCursor(e *cvt.Emulator) (before, right string) {
+	pos := e.CursorPosition()
+	_, top := lineAt(e, pos.Y)
+	var b strings.Builder
+	for y := top; y < pos.Y; y++ {
+		b.WriteString(rowText(e, y, e.Width()))
+	}
+	row := rowText(e, pos.Y, pos.X)
+	b.WriteString(row)
+	return b.String(), strings.TrimSpace(strings.TrimPrefix(rowText(e, pos.Y, e.Width()), row))
 }
 
 // Prompts counts the prompts shown so far. Shells that don't mark them stay at 0.

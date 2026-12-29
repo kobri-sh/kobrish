@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"image"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +52,10 @@ func TestMonkey(t *testing.T) {
 	}
 	u.unlocked(v)
 	t.Cleanup(u.Shutdown)
+	u.plat.ChooseFiles = func() ([]io.ReadCloser, error) {
+		return []io.ReadCloser{namedReader{strings.NewReader("one"), "one.txt"}, namedReader{strings.NewReader("two"), "two.csv"}}, nil
+	}
+	u.plat.CreateFile = func(string) (io.WriteCloser, error) { return nopWriter{new(bytes.Buffer)}, nil }
 	h1, _ := u.data.Host("h1")
 	for i := range 4 { // more that can be reached
 		h := h1
@@ -156,6 +163,16 @@ func TestMonkey(t *testing.T) {
 			if c := u.sessions[r.IntN(len(u.sessions))].Conn; c != nil {
 				note("drop")
 				c.Close()
+			}
+		case n < 98 && r.IntN(3) == 0 && !u.locked: // pages that clicks seldom reach
+			to := []Page{PageTransfers, PageRunMany, PageKeys, PageTunnels, PageHome}[r.IntN(5)]
+			note("page %v", to)
+			u.navigateRoot(to)
+			if sc := u.severalNow(); sc != nil && sc.run == nil && r.IntN(2) == 0 {
+				sc.cmd.Editor.SetText("echo here; sleep 0.2")
+				sc.dir.Editor.SetText("/tmp")
+				sc.files = []pickedFile{{name: "sent.txt", path: "/etc/hostname", size: 1}}
+				sc.pick.turn(u, sc.pick.allShown())
 			}
 		case n < 98:
 			note("back")

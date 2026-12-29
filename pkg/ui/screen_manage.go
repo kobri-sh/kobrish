@@ -23,7 +23,8 @@ import (
 
 // pageScaffold draws an app bar and a centered, scrolling column of items.
 func (u *UI) pageScaffold(gtx C, bar *appBarState, list *widget.List, title, sub string, items []layout.Widget, fabClick *widget.Clickable, actions ...barAction) D {
-	back := u.class == compact && !isRootPage(u.page)
+	sc := u.severalNow()
+	back := u.class != compact || !isRootPage(u.page) || sc != nil && sc.editing // beside the rail every page has an arrow to Home
 	return u.pageWithBar(gtx, list, items, fabClick, func(gtx C) D { return u.appBar(gtx, bar, back, title, sub, actions...) })
 }
 
@@ -64,19 +65,25 @@ func (u *UI) pageWithBar(gtx C, list *widget.List, items []layout.Widget, fabCli
 // listCard renders a standard row card: leading disc, title, subtitle, trailing.
 func listCard(gtx C, th *Theme, click *widget.Clickable, lead Icon, leadBg, leadFg [2]uint32, title, sub string, mono bool, trailing layout.Widget) D {
 	return listCardW(gtx, th, click, lead, leadBg, leadFg, title, func(gtx C) D {
+		if mono {
+			return monoSub(gtx, th, sub)
+		}
 		l := th.Label(13, sub, th.P.TextSec, false)
 		l.MaxLines = 2
-		if mono {
-			l.MaxLines = 1
-			l.Font.Typeface = th.Mono
-			l.TextSize = 12
-			gtx.Locale = ltrLocale
-			if th.RTL {
-				l.Alignment = text.End // below the name
-			}
-		}
 		return l.Layout(gtx)
 	}, trailing)
+}
+
+// monoSub is a line of code or a fingerprint below a name.
+func monoSub(gtx C, th *Theme, s string) D {
+	l := th.Label(12, s, th.P.TextSec, false)
+	l.MaxLines = 1
+	l.Font.Typeface = th.Mono
+	gtx.Locale = ltrLocale
+	if th.RTL {
+		l.Alignment = text.End
+	}
+	return l.Layout(gtx)
 }
 
 // listCardW is listCard with a subtitle of its own.
@@ -122,6 +129,7 @@ type keysScreen struct {
 	list         widget.List
 	fab, gen, im widget.Clickable
 	more         map[string]*moreBtn
+	find         *Field // with more than fewKeys
 }
 
 // moreBtn is the ⋮ button of a card; a right-click on the card does the same.
@@ -173,16 +181,33 @@ func (k *keysScreen) Layout(gtx C, u *UI) D {
 			)
 		})
 	}
-	for _, key := range u.data.Keys {
-		key := key
+	query := ""
+	if len(u.data.Keys) > fewKeys {
+		if k.find == nil {
+			k.find = newField("", true)
+		}
+		k.find.Hint = i18n.T("keys.search")
+		query = k.find.Text()
+		items = append(items, func(gtx C) D { return k.find.Layout(gtx, th) })
+	}
+	keys, used := u.keysFor(query), u.keyUses()
+	if len(keys) == 0 && query != "" {
+		items = append(items, func(gtx C) D { return th.Text(gtx, 14, i18n.T("keys.nomatch"), th.P.TextMuted, false) })
+	}
+	for _, key := range keys {
 		more := k.btn(key.ID)
 		if more.asked(gtx) {
 			u.keyMenu(key)
 		}
 		items = append(items, func(gtx C) D {
 			return contextArea(gtx, &more.ctx, func(gtx C) D {
-				return listCard(gtx, th, nil, icKey, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE0A40E, 0}, key.Name,
-					key.Type+"  "+key.Fingerprint, true, func(gtx C) D { return iconButton(gtx, th, &more.Clickable, icMore, th.P.TextSec) })
+				return listCardW(gtx, th, nil, icKey, [2]uint32{0xFFF6DB, 0x33301C}, [2]uint32{0xE0A40E, 0}, key.Name, func(gtx C) D {
+					return th.Col(gtx,
+						rigid(func(gtx C) D { return monoSub(gtx, th, key.Type+"  "+key.Fingerprint) }),
+						spacerH(2),
+						rigid(func(gtx C) D { return th.Text(gtx, 12, keyUse(used[key.ID]), th.P.TextMuted, false) }),
+					)
+				}, func(gtx C) D { return iconButton(gtx, th, &more.Clickable, icMore, th.P.TextSec) })
 			})
 		})
 	}
@@ -895,64 +920,5 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 }
 
 // --- transfers ----------------------------------------------------------------------------
-
-type transfersScreen struct {
-	bar      appBarState
-	list     widget.List
-	clearBtn widget.Clickable
-	clearQ   widget.Clickable
-	rows     widgetClicks
-}
-
-func (t *transfersScreen) Layout(gtx C, u *UI) D {
-	th := u.th
-	if t.clearBtn.Clicked(gtx) {
-		u.confirm(i18n.T("xfer.clear"), i18n.T("xfer.clearmsg"), i18n.T("xfer.clear"), true, func() {
-			u.data.Transfers = nil
-			u.save()
-		})
-	}
-	if t.clearQ.Clicked(gtx) {
-		u.queue.ClearFinished()
-	}
-	var items []layout.Widget
-	jobs := u.queue.Jobs()
-	n, rate := u.queue.Active()
-	if len(jobs) > 0 {
-		items = append(items, func(gtx C) D {
-			return th.RowSpacing(gtx, layout.Middle, layout.SpaceBetween,
-				flexed(1, func(gtx C) D { return sectionHeader(gtx, th, i18n.F("queue.title", n, i18n.Rate(rate)), "", nil) }),
-				rigid(func(gtx C) D { return button(gtx, th, &t.clearQ, btnText, nil, i18n.T("queue.clear")) }),
-			)
-		})
-		for _, j := range jobs {
-			j := j
-			items = append(items, func(gtx C) D {
-				return card(gtx, th, func(gtx C) D {
-					return layout.UniformInset(12).Layout(gtx, func(gtx C) D { return u.jobRow(gtx, &u.files, j, false) })
-				})
-			})
-		}
-	}
-	items = append(items, func(gtx C) D {
-		return th.RowSpacing(gtx, layout.Middle, layout.SpaceBetween,
-			flexed(1, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("xfer.history"), "", nil) }),
-			rigid(func(gtx C) D {
-				if len(u.data.Transfers) == 0 {
-					return D{}
-				}
-				return button(gtx, th, &t.clearBtn, btnText, nil, i18n.T("xfer.clear"))
-			}),
-		)
-	})
-	if len(u.data.Transfers) == 0 {
-		items = append(items, func(gtx C) D { return th.Wrap(gtx, 14, i18n.T("home.notransfers"), th.P.TextMuted) })
-	}
-	for i, r := range u.data.Transfers {
-		i, r := i, r
-		items = append(items, func(gtx C) D { return u.transferRecordRow(gtx, t.rows.at(i), r) })
-	}
-	return u.pageScaffold(gtx, &t.bar, &t.list, i18n.T("nav.transfers"), "", items, nil)
-}
 
 var _ = sftpx.Done

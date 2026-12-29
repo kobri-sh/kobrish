@@ -12,5 +12,6 @@ Changes, marked `kobrish` in the code:
 - `Emulator.Reopen` (`emulator.go`): a terminal goes on with a new shell after its connection was lost.
 - `SafeEmulator.WriteString` (`safe_emulator.go`): takes the lock; the one inherited from `Emulator` didn't.
 - `SafeEmulator.Locked` (`safe_emulator.go`): reads several rows in one go.
+- `Emulator.colors` (`emulator.go`): the table of 256 changed colours is made when a program changes one.
 
 To update cvt: copy the new version here and reapply these changes.

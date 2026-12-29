@@ -3,17 +3,19 @@ package ui
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 
+	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/store"
 )
 
 // TestOneServerTab: a single server has a tab too, and closing the last one
-// leaves the "+" to connect with.
+// leaves the magnifier to connect with.
 func TestOneServerTab(t *testing.T) {
 	e, _, s, _ := criticalEnv(t, false)
 	u := e.u
@@ -28,11 +30,11 @@ func TestOneServerTab(t *testing.T) {
 	if len(u.sessions) != 0 {
 		t.Fatal("the tab's × didn't close the server")
 	}
-	u.tabs.add.Click()
+	u.title.find.Click()
 	e.frame(1280, 800)
 	e.frame(1280, 800)
 	if u.modal == nil {
-		t.Fatal("+ does nothing without a server")
+		t.Fatal("the magnifier does nothing without a server")
 	}
 }
 
@@ -144,10 +146,43 @@ func TestTidyShots(t *testing.T) {
 			e.frame(int(float32(w)*e.scale), int(float32(h)*e.scale))
 			u.navigateRoot(PageHome)
 			e.shoot(tag+"home", w, h)
+			e.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(5, float32(h)*e.scale-200)}) // off the tab, or its tip covers the title
 			work := u.data.AddCategory(map[string]string{"en": "Work", "ar": "العمل"}[lang])
 			u.setCategory("h1", work.ID)
 			u.setCategory("h2", work.ID)
 			e.shoot(tag+"homecat", w, h)
+			groups, _ := u.home.groups(u)
+			u.categoryMenu(work, groups)
+			e.shoot(tag+"catmenu", w, h)
+			u.modal = nil
+			for name, pg := range map[string]Page{"keys": PageKeys, "tunnels": PageTunnels, "transfers": PageTransfers, "settop": PageSettings, "addserver": PageHostEdit} {
+				if pg == PageHostEdit {
+					u.startNewHost()
+				} else {
+					u.navigateRoot(pg)
+				}
+				e.shoot(tag+name, w, h)
+			}
+			had := u.data.Keys
+			u.data.Keys = nil
+			for i, n := range []string{"production", "backup", "staging", "ci-deploy", "database", "office-laptop", "monitoring", "customers", "git-server", "test-lab", "web-servers", "mail"} {
+				u.data.PutKey(store.Key{ID: n, Name: n, Type: "ssh-ed25519", Fingerprint: "SHA256:" + strings.Repeat(string(rune('b'+i))+"R7x", 11)})
+			}
+			kh := hh
+			kh.Auth, kh.KeyID = store.AuthKey, "production"
+			u.data.PutHost(kh)
+			u.navigateRoot(PageKeys)
+			e.shoot(tag+"manykeys", w, h)
+			u.editHost(kh)
+			e.shoot(tag+"keyrow", w, h)
+			u.pickKey("production", func(string) {})
+			e.shoot(tag+"pickkey", w, h)
+			u.modal.(*Dialog).First.Editor.SetText("web")
+			e.shoot(tag+"findkey", w, h)
+			u.closeModal()
+			u.data.Keys = had
+			u.data.PutHost(hh)
+			u.navigateRoot(PageHome)
 			u.data.DeleteCategory(work.ID)
 			u.switchTo(s)
 			real := s.Remote.Path
@@ -157,6 +192,27 @@ func TestTidyShots(t *testing.T) {
 				u.data.ToggleBookmark("h1", d, d)
 			}
 			e.shoot(tag+"files", w, h)
+			if !mobile {
+				splitOn(e, s, wait, "E")
+				low := splitOn(e, s, wait, "O")
+				for i, tab := range s.Terms {
+					tab.t.SendText([]string{"ls -la", "uptime", "df -h"}[i%3] + "\r")
+				}
+				e.shoot(tag+"split", w, h)
+				u.termMenu(s, low.t, "")
+				e.shoot(tag+"splitmenu", w, h)
+				u.closeModal()
+				s.zoomPart()
+				e.shoot(tag+"zoom", w, h)
+				u.shell.dockMax = true
+				e.shoot(tag+"zoomfull", w, h)
+				u.shell.dockMax = false
+				s.zoomPart()
+				s.openTerminal("", false)
+				wait("second tab", func() bool { return s.opening == 0 && len(s.groups()) == 2 })
+				e.shoot(tag+"twotabs", w, h)
+				s.closeTerm(s.ActiveTerm)
+			}
 			u.savedFolders(s.Remote)
 			if !mobile { // where the bookmark is
 				p := f32.Pt(672, 135)
@@ -175,6 +231,15 @@ func TestTidyShots(t *testing.T) {
 				u.plat.BuyPro = func(string, func(ProResult)) {}
 				u.savedFolders(s.Remote)
 				e.shoot(tag+"offer", w, h)
+				u.proFor(i18n.F("limit.hosts", freeHosts))
+				e.shoot(tag+"offerhosts", w, h)
+				u.proFor(i18n.T("pro.whycopy"))
+				e.shoot(tag+"offercopy", w, h)
+				e.shoot(tag+"offersmall", 640, 320)
+				u.modal = nil
+				u.navigateRoot(PageSettings)
+				e.shoot(tag+"prorow", w, 2600)
+				u.navigateRoot(PageFiles)
 				u.modal = nil
 				u.plat.ProState = func() ProState { return ProState{Bought: true} }
 			}
@@ -184,6 +249,29 @@ func TestTidyShots(t *testing.T) {
 				u.data.PutHost(store.Host{ID: fmt.Sprint("n", i), Name: fmt.Sprintf("node-%02d", i), Addr: fmt.Sprint("10.0.7.", i), Port: 22, User: "deploy", LastUsed: time.Now().Add(-time.Duration(i+1) * time.Hour)})
 			}
 			e.shoot(tag+"homemany", w, h)
+			if mobile {
+				e.shoot(tag+"homefolded", w, h)
+				u.data.OpenFolders("h1", true)
+				e.shoot(tag+"homefolders", w, h)
+				fs := u.data.Folders("h1")
+				u.home.hostRow("h1").folder(fs[1].ID).del.Click()
+				e.shoot(tag+"foldermenu", w, h)
+				u.modal = nil
+				e.shoot(tag+"homeland", 780, 360)
+				u.data.OpenFolders("h1", false)
+			}
+			if !mobile {
+				u.data.ToggleBookmark("n1", "/srv/backups", "backups")
+				u.data.OpenFolders("h1", true)
+				e.shoot(tag+"homefolders", w, h)
+				hr := u.home.hostRow("h1")
+				fs := u.data.Folders("h1")
+				hr.drag = folderDrag{down: true, start: 10, pos: 58, moving: fs[0].ID, at: 10}
+				e.shoot(tag+"folderdrag", w, h)
+				hr.drag = folderDrag{}
+				e.shoot(tag+"homefoldersnarrow", 700, 700)
+				u.data.OpenFolders("h1", false)
+			}
 			u.openSwitcher(swAll)
 			e.shoot(tag+"search", w, h)
 			u.modal = nil

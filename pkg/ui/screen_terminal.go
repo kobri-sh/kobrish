@@ -27,7 +27,7 @@ type terminalScreen struct {
 	closeBtn                                                       widget.Clickable
 	dockAdd, dockHide                                              widget.Clickable
 	dockOpen                                                       widget.Clickable
-	dockPos, dockMaxBtn                                            widget.Clickable
+	unzoom, dockPos, dockMaxBtn                                    widget.Clickable
 	keys                                                           [24]widget.Clickable
 	keyList, tabList                                               widget.List
 	search                                                         findBar
@@ -360,7 +360,12 @@ func (ts *terminalScreen) header(gtx C, u *UI, s *Session, strip bool) D {
 				if s == nil || !s.connected() {
 					return D{}
 				}
+				if ts.unzoom.Clicked(gtx) {
+					s.zoomPart()
+					gtx.Execute(op.InvalidateCmd{})
+				}
 				return th.Row(gtx, layout.Middle,
+					rigid(func(gtx C) D { return u.zoomChip(gtx, s) }),
 					rigid(func(gtx C) D {
 						return chromeButton(gtx, th, &ts.files, icFolderOpen, labelIf(u.class != compact, i18n.T("term.filemanager")))
 					}),
@@ -745,6 +750,10 @@ func (u *UI) layoutTermDock(gtx C) D {
 		u.shell.dockMax = !u.shell.dockMax
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	if ts.unzoom.Clicked(gtx) && s != nil {
+		s.zoomPart()
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if ts.retry.Clicked(gtx) && s != nil {
 		s.reopen()
 	}
@@ -816,7 +825,11 @@ func (u *UI) layoutTermDock(gtx C) D {
 								})
 							})
 						}),
+						rigid(func(gtx C) D { return u.zoomChip(gtx, s) }),
 						rigid(func(gtx C) D {
+							if s != nil && len(s.groups()) > 1 {
+								return D{} // the row of tabs has one
+							}
 							return tipButton(gtx, th, &ts.dockAdd, icAdd, 18, 32, p.TermChromeMuted, i18n.T("term.newtab"))
 						}),
 						rigid(func(gtx C) D {

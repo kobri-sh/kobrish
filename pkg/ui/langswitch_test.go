@@ -9,6 +9,33 @@ import (
 	"github.com/kobri-sh/kobrish/pkg/version"
 )
 
+// TestLanguageSwitchFields: a page with fields that stays open meanwhile
+// changes its language too.
+func TestLanguageSwitchFields(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	e, _, _, _ := severalEnv(t, true, 1)
+	u := e.u
+	i18n.Set(i18n.English)
+	for _, send := range []bool{true, false} {
+		u.openSeveral(send, nil)
+		e.frame(1080, 2340)
+		u.prefs.Language = i18n.Arabic
+		u.savePrefs()
+		e.frame(1080, 2340)
+		sc := u.severalNow()
+		f := sc.cmd
+		if send {
+			f = sc.dir
+		}
+		if f.Label[0] < 0x80 || sc.number.Label[0] < 0x80 {
+			t.Errorf("%q, %q", f.Label, sc.number.Label)
+		}
+		u.prefs.Language = i18n.English
+		u.savePrefs()
+		e.frame(1080, 2340)
+	}
+}
+
 // TestLanguageSwitchRedraws checks that switching language from inside a
 // frame (the lock screen button) asks for a new frame and that the next
 // frame is drawn wholly in the new direction. Before, the switch happened

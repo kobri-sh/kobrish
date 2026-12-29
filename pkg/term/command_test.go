@@ -91,3 +91,48 @@ func TestLeftOff(t *testing.T) {
 		w.Close()
 	}
 }
+
+// TestIdle: a command may be typed for the user only at an empty prompt of the
+// shell itself.
+func TestIdle(t *testing.T) {
+	const on, off, p = "\x1b[?2004h", "\x1b[?2004l", "me@web:~/logs$ "
+	ran := func(prompt, cmd string) string { return on + prompt + "|" + cmd + "\r\n" + off + "\r|" }
+	for _, c := range []struct {
+		name, out string // a key goes out at each |
+		idle      bool
+		dir       string
+	}{
+		{"prompt", on + p, true, "~/logs"},
+		{"after a command", ran(p, "make") + "ok\r\n" + on + p, true, "~/logs"},
+		{"half typed", on + p + "|rm -rf ", false, ""},
+		{"typed and erased", on + p + "|a\b \b", true, "~/logs"},
+		{"cursor moved back", on + p + "|abc\b\b\b", false, ""},
+		{"running", ran(p, "tail -f x") + "line\r\n", false, ""},
+		{"mysql", ran(p, "mysql") + on + "mysql> ", false, ""},
+		{"inside ssh", ran(p, "ssh db") + on + "me@db:~$ ", false, ""},
+		{"vim", ran(p, "vim a") + "\x1b[?1049h" + on + "text", false, ""},
+		{"continued line", ran(p, "for i in 1 2") + on + "> ", false, ""},
+		{"plain prompt", on + "% ", false, ""},
+		{"no marks", p, false, ""},
+	} {
+		r, w := io.Pipe()
+		tm := New(r, io.Discard, nil, nil, 100)
+		for i, part := range strings.Split(c.out, "|") {
+			if i > 0 {
+				tm.SendText("k")
+			}
+			io.WriteString(w, part)
+			io.WriteString(w, "")
+			time.Sleep(5 * time.Millisecond)
+		}
+		was := tm.Untouched()
+		if dir, ok := tm.Idle(); ok != c.idle || dir != c.dir {
+			t.Errorf("%s: idle %v in %q, want %v in %q", c.name, ok, dir, c.idle, c.dir)
+		}
+		tm.LeftOff()
+		if tm.Untouched() != was {
+			t.Errorf("%s: looking changed Untouched", c.name)
+		}
+		w.Close()
+	}
+}

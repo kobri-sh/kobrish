@@ -81,6 +81,12 @@ func (b *Browser) paste() {
 	if b.Path == "" || b.sess != nil && !b.sess.connected() {
 		return
 	}
+	// From one server to another is part of Pro on phones (decided 2026-12-29).
+	// What was copied is kept, to paste it elsewhere or once Pro is there.
+	if a := c.from.sess; a != nil && b.sess != nil && !u.proFeatures() && !sameServer(a.Host, b.sess.Host) {
+		u.proFor(i18n.T("pro.whycopy"))
+		return
+	}
 	if same := c.from.sess == b.sess; c.cut && !same && c.from.sess != nil && u.critical(c.from.sess) {
 		name := c.from.sess.Host.Title()
 		u.confirmTyped(i18n.T("paste.movetitle"), i18n.F("paste.movemsg", i18n.Plural("xfer.items", len(c.es)), name),

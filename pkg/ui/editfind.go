@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -239,6 +240,32 @@ func (es *editorScreen) layoutFind(gtx C, th *Theme) D {
 	})
 }
 
+// layoutBar is the scroll bar, in the margin at the right of the text. It stays
+// there in Arabic: files start at the left in every language.
+func (es *editorScreen) layoutBar(gtx C, th *Theme) {
+	off, view, full := es.ed.ScrollView()
+	if th.NoBars || view <= 0 || full <= view {
+		return
+	}
+	size := gtx.Constraints.Max
+	from, to := float32(off)/float32(full), float32(off+view)/float32(full)
+	if th.Touch {
+		h := max(gtx.Dp(32), int((to-from)*float32(view)))
+		y := int(float32(off) / float32(full-view) * float32(view-h))
+		x, w := size.X+gtx.Dp(8), gtx.Dp(3)
+		fillRRect(gtx, image.Rect(x, y, x+w, y+h), w/2, withAlpha(th.P.TextMuted, 0x90))
+		return
+	}
+	bar := material.Scrollbar(th.Theme, &es.scroll)
+	defer op.Offset(image.Pt(size.X+gtx.Dp(2), 0)).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(bar.Width()), size.Y))
+	bar.Layout(gtx, layout.Vertical, from, to)
+	if d := es.scroll.ScrollDistance(); d != 0 {
+		es.ed.ScrollBy(int(math.Round(float64(d) * float64(full))))
+		gtx.Execute(op.InvalidateCmd{})
+	}
+}
+
 // layoutText is the text with the numbers of its lines at the left, which is
 // where text files start in every language.
 func (es *editorScreen) layoutText(gtx C, th *Theme) D {
@@ -268,6 +295,7 @@ func (es *editorScreen) layoutText(gtx C, th *Theme) D {
 	egtx.Constraints = layout.Exact(image.Pt(max(0, size.X-gutter), size.Y))
 	es.menu.Layout(egtx, th, &es.ed, false, e.Layout)
 	at.Pop()
+	es.layoutBar(gtx, th)
 
 	defer clip.Rect{Max: image.Pt(gutter, size.Y)}.Push(gtx.Ops).Pop()
 	caret, _ := es.ed.Selection()

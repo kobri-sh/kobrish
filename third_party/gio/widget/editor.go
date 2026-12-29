@@ -1173,6 +1173,21 @@ func (e *Editor) VisibleRows(f func(start, baseline int)) {
 	}
 }
 
+// ScrollView is how far the editor is scrolled down, its height and that of
+// the whole text, in pixels. (kobrish)
+func (e *Editor) ScrollView() (off, view, full int) {
+	e.initBuffer()
+	return e.text.ScrollOff().Y, e.text.viewSize.Y, e.text.FullDimensions().Size.Y
+}
+
+// ScrollBy moves the text without the caret. (kobrish)
+func (e *Editor) ScrollBy(dy int) {
+	e.initBuffer()
+	e.scroller.Stop()
+	e.scrollCaret = false
+	e.text.ScrollRel(0, dy)
+}
+
 // SelectedText returns the currently selected text (if any) from the editor.
 func (e *Editor) SelectedText() string {
 	e.initBuffer()

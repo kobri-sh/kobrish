@@ -1,11 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -97,6 +99,9 @@ type Bookmark struct {
 	HostID string `json:"host_id"`
 	Path   string `json:"path"`
 	Name   string `json:"name"`
+	// Order is the place among the folders of the server; merges don't keep that
+	// of the list. Those that were never moved are all 0.
+	Order int `json:"order,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }
@@ -111,6 +116,15 @@ type TransferRecord struct {
 	OK       bool      `json:"ok"`
 	Error    string    `json:"error,omitempty"`
 	Time     time.Time `json:"time"`
+
+	// An upload to several servers is one record: Remote is the folder then.
+	Items   int `json:"items,omitempty"`   // files, if more than one
+	Servers int `json:"servers,omitempty"` // 0: a transfer with one server
+	Failed  int `json:"failed,omitempty"`
+	Stopped int `json:"stopped,omitempty"`
+	// For another try, kept for the newest ones only (keepRetries).
+	Left  []string `json:"left,omitempty"`  // IDs of the servers that failed or were stopped
+	Files []string `json:"files,omitempty"` // paths on this device
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }
@@ -161,8 +175,12 @@ type Settings struct {
 	// Categories folded on this device, by ID; NoCategory for the servers
 	// without one.
 	FoldedCats []string `json:"folded_cats,omitempty"`
+	// Servers whose saved folders are listed on this device's home page, by ID.
+	OpenFolders []string `json:"open_folders,omitempty"`
 	// Don't go back to the servers that were open when the app was closed.
 	StartFresh bool `json:"start_fresh,omitempty"`
+	// On how many servers an upload or a command to several works at once; 0 = default.
+	AtOnce int `json:"servers_at_once,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }
@@ -405,8 +423,48 @@ func (d *Data) ToggleBookmark(hostID, path, name string) bool {
 			return false
 		}
 	}
-	d.Bookmarks = append(d.Bookmarks, Bookmark{ID: NewID(), HostID: hostID, Path: path, Name: name})
+	b := Bookmark{ID: NewID(), HostID: hostID, Path: path, Name: name}
+	for _, x := range d.Bookmarks {
+		if x.HostID == hostID && x.Order > 0 {
+			b.Order = max(b.Order, x.Order+1) // last
+		}
+	}
+	d.Bookmarks = append(d.Bookmarks, b)
 	return true
+}
+
+// Folders lists the saved folders of a server, in the user's order.
+func (d *Data) Folders(hostID string) (out []Bookmark) {
+	for _, b := range d.Bookmarks {
+		if b.HostID == hostID {
+			out = append(out, b)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Bookmark) int { return cmp.Compare(a.Order, b.Order) })
+	return out
+}
+
+// MoveBookmark puts a saved folder at place to among those of its server.
+func (d *Data) MoveBookmark(id string, to int) {
+	i := slices.IndexFunc(d.Bookmarks, func(b Bookmark) bool { return b.ID == id })
+	if i < 0 {
+		return
+	}
+	list := d.Folders(d.Bookmarks[i].HostID)
+	from := slices.IndexFunc(list, func(b Bookmark) bool { return b.ID == id })
+	b := list[from]
+	list = slices.Delete(list, from, from+1)
+	list = slices.Insert(list, max(0, min(to, len(list))), b)
+	place := map[string]int{}
+	for n, x := range list {
+		place[x.ID] = n + 1
+	}
+	d.Bookmarks = slices.Clone(d.Bookmarks) // loops over the old list go on
+	for n := range d.Bookmarks {
+		if p := place[d.Bookmarks[n].ID]; p > 0 {
+			d.Bookmarks[n].Order = p
+		}
+	}
 }
 
 // IsBookmarked reports whether path on host is a favorite.
@@ -419,9 +477,39 @@ func (d *Data) IsBookmarked(hostID, path string) bool {
 	return false
 }
 
+// keepRetries is how many uploads to several servers can be tried again from the
+// history: the lists of a thousand servers would make the vault large.
+const keepRetries = 5
+
+func (d *Data) tidyRetries() {
+	n := 0
+	for i := range d.Transfers {
+		if r := &d.Transfers[i]; r.Left != nil || r.Files != nil {
+			if n++; n > keepRetries {
+				r.Left, r.Files = nil, nil
+			}
+		}
+	}
+}
+
+// SetTransfer replaces the record of the same time, or adds r.
+func (d *Data) SetTransfer(r TransferRecord) {
+	for i, old := range d.Transfers {
+		if old.Time.Equal(r.Time) && old.Name == r.Name {
+			r.extra = old.extra
+			l := append([]TransferRecord{}, d.Transfers...)
+			l[i] = r
+			d.Transfers = l
+			return
+		}
+	}
+	d.AddTransfer(r)
+}
+
 // AddTransfer prepends a record and trims history.
 func (d *Data) AddTransfer(r TransferRecord) {
 	d.Transfers = append([]TransferRecord{r}, d.Transfers...)
+	d.tidyRetries()
 	if len(d.Transfers) > maxTransferHistory {
 		d.Transfers = d.Transfers[:maxTransferHistory]
 	}

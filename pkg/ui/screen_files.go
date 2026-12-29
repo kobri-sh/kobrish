@@ -25,8 +25,6 @@ import (
 )
 
 type filesScreen struct {
-	connect *switcher // while no server is open (desktop)
-
 	pageH int // of this frame
 
 	// Set while underStats draws the page (desktop): what is above it.
@@ -96,9 +94,6 @@ func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 	if f.closeBtn.Clicked(gtx) && s != nil {
 		u.askClose(s)
 		s = u.active
-	}
-	if s != nil {
-		f.connect = nil // empty the next time
 	}
 	if s == nil || s.Remote == nil {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -181,7 +176,6 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 		if f.search == nil {
 			f.search = newField("", true)
 		}
-		f.search.Hint = i18n.T("files.search")
 		if !f.searching {
 			f.search.Editor.SetText("")
 			b.setQuery("")
@@ -246,7 +240,10 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 					if !f.searching || f.search == nil {
 						return D{}
 					}
-					return th.Inset(0, 16, 8, 16).Layout(gtx, func(gtx C) D { return f.search.Layout(gtx, th) })
+					return th.Inset(0, 16, 8, 16).Layout(gtx, func(gtx C) D {
+						f.search.Hint = i18n.T("files.search") // the language may have changed since
+						return f.search.Layout(gtx, th)
+					})
 				}),
 				rigid(func(gtx C) D {
 					if low && !blocked {
@@ -290,8 +287,6 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 func (u *UI) filesPlaceholder(gtx C, f *filesScreen, s *Session) D {
 	th := u.th
 	switch {
-	case s == nil && len(u.data.Hosts) > 0 && u.class == expanded:
-		return u.connectPage(gtx, &f.connect, nil)
 	case s == nil:
 		return emptyState(gtx, th, icFolderOpen, i18n.T("files.noconn"), i18n.T("files.noconnhint"), &f.pickHost, i18n.T("files.connectto"))
 	case s.State == sConnecting || (s.State == sConnected && s.Remote == nil):
@@ -767,6 +762,9 @@ type kindIcon struct {
 func (k kindIcon) Layout(gtx C, _ color.NRGBA) D { return entryIcon(gtx, k.th, k.e, 40) }
 
 func (u *UI) confirmDelete(b *Browser, es []sftpx.Entry) {
+	if len(es) == 0 {
+		return
+	}
 	critical := b.sess != nil && u.critical(b.sess)
 	if !u.data.Settings.ConfirmDelete && !critical {
 		b.remove(es)

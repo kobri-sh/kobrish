@@ -5,6 +5,7 @@ package sshx
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -28,6 +29,7 @@ import (
 type HostKeyRequest struct {
 	Host           string // addr:port
 	KeyType        string
+	Key            string // base64 wire format
 	Fingerprint    string // SHA256:...
 	Changed        bool   // a different key was pinned before (possible MITM)
 	OldFingerprint string
@@ -69,6 +71,9 @@ type Config struct {
 	// be reached (patient.go). OnSilent is called when Silent changes.
 	Patient  bool
 	OnSilent func()
+	// Requests is how much of a file is under way at the same time over SFTP, in
+	// packets of 32 KB (64 if 0). Many connections at once need less of it each.
+	Requests int
 }
 
 // IdleKeepAlive is the keepalive interval while Config.Idle reports true.
@@ -99,6 +104,9 @@ type Conn struct {
 	sftpMu sync.Mutex
 	sftp   *sftp.Client
 
+	langOnce sync.Once // locale.go
+	langName string
+
 	silent  atomic.Bool // patient.go
 	beating atomic.Bool // a keepalive is in flight (kahub.go)
 	done    chan struct{}
@@ -121,6 +129,27 @@ var handshakeTimeout = time.Minute
 
 // passwordTries is how often AskPassword is called; servers allow 6 by default.
 const passwordTries = 3
+
+// HostKey asks a server for its key and hangs up before any login. Nothing but
+// the key is asked for: cfg's password and keys aren't sent.
+func HostKey(ctx context.Context, cfg Config) (got HostKeyRequest, err error) {
+	cfg.Signer, cfg.UseAgent, cfg.AskPassword, cfg.KnownHosts = nil, false, nil, nil
+	cfg.Password = "-" // never used: the key is refused first
+	seen := false
+	cfg.ConfirmHostKey = func(r HostKeyRequest) bool {
+		got, seen = r, true
+		return false
+	}
+	c, err := Dial(ctx, cfg)
+	if err == nil { // can't be
+		c.Close()
+		return got, ErrHostKeyRejected
+	}
+	if seen {
+		return got, nil
+	}
+	return got, err
+}
 
 // Dial connects and authenticates.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {
@@ -317,7 +346,7 @@ func hostKeyCallback(cfg Config, hostPort string) ssh.HostKeyCallback {
 	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		fp := ssh.FingerprintSHA256(key)
 		b64 := base64.StdEncoding.EncodeToString(key.Marshal())
-		req := HostKeyRequest{Host: hostPort, KeyType: key.Type(), Fingerprint: fp}
+		req := HostKeyRequest{Host: hostPort, KeyType: key.Type(), Key: b64, Fingerprint: fp}
 		if cfg.KnownHosts != nil {
 			if _, pinned, ok := cfg.KnownHosts.Lookup(hostPort); ok {
 				if pinned == b64 {
@@ -481,7 +510,7 @@ func (c *Conn) SFTP() (*sftp.Client, error) {
 	cl, err := sftp.NewClient(c.Client,
 		sftp.UseConcurrentReads(true),
 		sftp.UseConcurrentWrites(true),
-		sftp.MaxConcurrentRequestsPerFile(64),
+		sftp.MaxConcurrentRequestsPerFile(cmp.Or(c.cfg.Requests, 64)),
 		sftp.CopyStderrTo(drain{}))
 	if err != nil {
 		return nil, err
@@ -527,6 +556,7 @@ type Shell struct {
 
 // OpenShell starts a login shell on a PTY of the given size.
 func (c *Conn) OpenShell(cols, rows int) (*Shell, error) {
+	lang := c.lang()
 	s, err := c.Client.NewSession()
 	if err != nil {
 		return nil, err
@@ -536,7 +566,7 @@ func (c *Conn) OpenShell(cols, rows int) (*Shell, error) {
 		ssh.TTY_OP_ISPEED: 115200,
 		ssh.TTY_OP_OSPEED: 115200,
 	}
-	s.Setenv("LANG", "C.UTF-8")
+	s.Setenv("LANG", lang)
 	s.Setenv("COLORTERM", "truecolor")
 	if err := s.RequestPty("xterm-256color", rows, cols, modes); err != nil {
 		s.Close()

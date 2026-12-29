@@ -22,12 +22,15 @@ type hostEditScreen struct {
 	auth                                   string
 	authClicks                             [3]widget.Clickable
 	keyID                                  string
-	keyClicks                              widgetClicks
+	keyBtn                                 widget.Clickable
 	fav, critical                          widget.Bool
 	category                               string
 	catBtn                                 widget.Clickable
 	save, saveConnect, del, genKey, imKey  widget.Clickable
 	list                                   widget.List
+	howMany                                [2]widget.Clickable
+	many                                   bool // adding several, from a file
+	example, choose                        widget.Clickable
 
 	was string // form() when nothing was changed
 }
@@ -43,7 +46,11 @@ func (e *hostEditScreen) form() string {
 	return strings.Join(f, "\x00")
 }
 
-func (u *UI) startNewHost() { u.editHost(store.Host{Port: 22, Auth: store.AuthPassword}) }
+func (u *UI) startNewHost() {
+	if u.roomToSave() {
+		u.editHost(store.Host{Port: 22, Auth: store.AuthPassword})
+	}
+}
 
 func (u *UI) editHost(h store.Host) {
 	if u.keepEditor(func() { u.editHost(h) }) {
@@ -196,10 +203,8 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 			e.auth = auths[i]
 		}
 	}
-	for i, k := range u.data.Keys {
-		if e.keyClicks.at(i).Clicked(gtx) {
-			e.keyID = k.ID
-		}
+	if e.keyBtn.Clicked(gtx) {
+		u.pickKey(e.keyID, func(id string) { e.keyID = id })
 	}
 	if e.genKey.Clicked(gtx) {
 		u.generateKeyDialog(func(k store.Key) { e.keyID, e.auth = k.ID, store.AuthKey })
@@ -239,7 +244,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		})
 	}
 
-	title := i18n.T("host.new")
+	title := i18n.T("hosts.add")
 	if e.id != "" {
 		title = i18n.T("host.edit")
 	}
@@ -270,12 +275,8 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	}
 	switch e.auth {
 	case store.AuthKey:
-		items = append(items, func(gtx C) D { return th.Text(gtx, 13, i18n.T("host.choosekey"), th.P.TextSec, false) })
-		for i, k := range u.data.Keys {
-			i, k := i, k
-			items = append(items, func(gtx C) D {
-				return optionRow(gtx, th, e.keyClicks.at(i), k.Name, i18n.Dots(k.Type, shortFP(k.Fingerprint)), e.keyID == k.ID)
-			})
+		if len(u.data.Keys) > 0 {
+			items = append(items, func(gtx C) D { return u.keyRow(gtx, &e.keyBtn, e.keyID) })
 		}
 		items = append(items, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
@@ -369,6 +370,24 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 			})
 		},
 	)
+	if e.id == "" && u.plat.ChooseFiles != nil {
+		for i := range e.howMany {
+			if e.howMany[i].Clicked(gtx) && e.many != (i == 1) {
+				e.many = i == 1
+				e.list.Position = layout.Position{}
+				gtx.Execute(key.FocusCmd{}) // the field that had it is gone
+			}
+		}
+		sel := 0
+		if e.many {
+			sel, items = 1, u.importSteps(gtx, &e.example, &e.choose)
+		}
+		items = append([]layout.Widget{func(gtx C) D {
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+				return segmented(gtx, th, e.howMany[:], []string{i18n.T("csv.one"), i18n.T("csv.several")}, sel)
+			})
+		}}, items...)
+	}
 	var tools []barAction // away from Save, where it could be hit by mistake
 	if e.id != "" {
 		tools = append(tools, barAction{&e.del, icDelete})

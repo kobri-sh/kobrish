@@ -35,10 +35,10 @@ type serverTabs struct {
 	cycleAt int
 	cycled  time.Time
 
-	drag           tabDrag
-	add, all, lost widget.Clickable
-	strip          widget.List
-	stripFor       *Session // the strip was scrolled to it
+	drag      tabDrag
+	all, lost widget.Clickable
+	strip     widget.List
+	stripFor  *Session // the strip was scrolled to it
 }
 
 func (b *serverTabs) forget(s *Session) {
@@ -183,8 +183,57 @@ func (u *UI) askClose(s *Session) {
 	if u.page == PageEditor && u.editorScr.b != nil && u.editorScr.b.sess == s && u.keepEditor(func() { u.askClose(s) }) {
 		return
 	}
+	why := u.inUse(s, u.busyHosts())
+	if len(why) == 0 {
+		s.close()
+		return
+	}
+	u.confirm(i18n.F("sess.disconnect", s.Host.Title()), strings.Join(why, "\n"), i18n.T("hosts.disconnect"), true, func() {
+		if u.hasSession(s) {
+			s.close()
+		}
+	})
+}
+
+// askCloseAll closes several servers with their tabs. It asks once if something
+// goes on in some of them, naming those.
+func (u *UI) askCloseAll(list []*Session) {
+	if e := u.editorScr.b; u.page == PageEditor && e != nil && slices.Contains(list, e.sess) && u.keepEditor(func() { u.askCloseAll(list) }) {
+		return
+	}
+	const most = 5
 	var why []string
-	if s.transferring(u.busyHosts()) {
+	busy, n := u.busyHosts(), 0
+	for _, s := range list {
+		if w := u.inUse(s, busy); len(w) > 0 {
+			if n++; n <= most {
+				why = append(why, "• "+i18n.Keep(s.Host.Title())+": "+strings.Join(w, " "))
+			}
+		}
+	}
+	shut := func() {
+		for _, s := range list {
+			if u.hasSession(s) {
+				s.close()
+			}
+		}
+	}
+	if n == 0 {
+		shut()
+		return
+	}
+	if n > most {
+		why = append(why, i18n.F("hosts.andmore", n-most))
+	}
+	u.confirm(i18n.F("cat.disconnectall", len(list)), strings.Join(why, "\n"), i18n.T("hosts.disconnect"), true, shut)
+}
+
+// inUse is what closing s would stop, in words.
+func (u *UI) inUse(s *Session, busy map[string]bool) (why []string) {
+	if s.down() {
+		return nil
+	}
+	if s.transferring(busy) {
 		why = append(why, i18n.T("close.transfers"))
 	}
 	for _, tab := range s.Terms {
@@ -199,15 +248,7 @@ func (u *UI) askClose(s *Session) {
 			break
 		}
 	}
-	if len(why) == 0 || s.down() {
-		s.close()
-		return
-	}
-	u.confirm(i18n.F("sess.disconnect", s.Host.Title()), strings.Join(why, "\n"), i18n.T("hosts.disconnect"), true, func() {
-		if u.hasSession(s) {
-			s.close()
-		}
-	})
+	return why
 }
 
 func cutAt(s string, n int) string {
@@ -299,9 +340,6 @@ func (u *UI) tabClicks(gtx C, tabs []*Session) {
 		}
 	}
 	b := &u.tabs
-	if b.add.Clicked(gtx) {
-		u.openConnect(nil)
-	}
 	if b.all.Clicked(gtx) {
 		u.openSwitcher(swAll)
 	}
@@ -319,20 +357,14 @@ func (u *UI) topTabs(gtx C) D {
 	b.drag.events(gtx, u)
 	u.tabClicks(gtx, b.slots)
 	if len(u.sessions) == 0 {
-		return th.Row(gtx, layout.Middle, rigid(func(gtx C) D {
-			return tipButton(gtx, th, &b.add, icAdd, 20, 36, th.P.TextSec, i18n.T("sess.connectto"))
-		}))
+		return D{Size: gtx.Constraints.Min}
 	}
 	avail, gap := gtx.Constraints.Max.X, gtx.Dp(4)
 	n := len(u.sessions)
 	minW := gtx.Dp(tabMinW) + gap
 	h := gtx.Constraints.Max.Y
-	var tail layout.Widget
-	if n*minW+gtx.Dp(36) <= avail {
-		tail = func(gtx C) D {
-			return tipButton(gtx, th, &b.add, icAdd, 20, 36, th.P.TextSec, i18n.T("sess.connectto"))
-		}
-	} else {
+	tail := func(C) D { return D{} }
+	if n*minW > avail {
 		down := u.downCount()
 		tail = func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
@@ -602,8 +634,7 @@ type switcher struct {
 
 	reconnect, closeBtn, add widget.Clickable
 
-	pick   func(storeHost) // what to do with a server, nil = show its files
-	inPage bool            // it is a page's content, not a window over it
+	pick func(storeHost) // what to do with a server, nil = show its files
 }
 
 // swKey is a row: a server can be in more than one section.
@@ -670,37 +701,6 @@ func (u *UI) openConnect(pick func(storeHost)) {
 
 func (u *UI) connectTerminal(h storeHost) {
 	u.connect(h, func(s *Session) { s.openTerminal("", true) })
-}
-
-// connectPage is the list as the content of a page that has no server to show.
-func (u *UI) connectPage(gtx C, at **switcher, pick func(storeHost)) D {
-	if len(u.data.Hosts) == 0 {
-		return D{Size: gtx.Constraints.Max}
-	}
-	sw := *at
-	if sw == nil {
-		sw = newSwitcher(swAll)
-		sw.inPage, sw.pick = true, pick
-		*at = sw
-	}
-	rows, counts, busy, ok := sw.update(gtx, u)
-	if !ok {
-		return D{Size: gtx.Constraints.Max}
-	}
-	th := u.th
-	return layout.N.Layout(gtx, func(gtx C) D {
-		w := min(gtx.Dp(620), gtx.Constraints.Max.X-gtx.Dp(32))
-		gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			spacerH(28),
-			rigid(func(gtx C) D {
-				return th.Inset(0, 16, 0, 16).Layout(gtx, func(gtx C) D {
-					return Fill(gtx, func(gtx C) D { return th.Text(gtx, 20, i18n.T("files.connectto"), th.P.Text, true) })
-				})
-			}),
-			flexed(1, func(gtx C) D { return sw.content(gtx, u, rows, counts, busy, false) }),
-		)
-	})
 }
 
 func (sw *switcher) row(k swKey) *swRowW {
@@ -1006,10 +1006,7 @@ func (sw *switcher) update(gtx C, u *UI) (rows []swRow, counts [4]int, busy map[
 			return nil, counts, nil, false
 		}
 	}
-
-	if sw.inPage && u.modal != nil {
-		sw.ready = false // typing goes to the search again when it closes
-	} else if !sw.ready {
+	if !sw.ready {
 		sw.ready = true
 		if !u.mobile() {
 			gtx.Execute(key.FocusCmd{Tag: &sw.field.Editor})
@@ -1077,9 +1074,6 @@ func (sw *switcher) content(gtx C, u *UI, rows []swRow, counts [4]int, busy map[
 						flexed(1, func(gtx C) D { return sw.field.Layout(gtx, th) }),
 						spacerW(4),
 						rigid(func(gtx C) D {
-							if sw.inPage {
-								return D{Size: image.Pt(gtx.Dp(4), 0)}
-							}
 							return tipButton(gtx, th, &sw.closeBtn, icClose, 20, 40, th.P.TextSec, i18n.T("action.close"))
 						}),
 					)
@@ -1109,9 +1103,6 @@ func (sw *switcher) content(gtx C, u *UI, rows []swRow, counts [4]int, busy map[
 				})
 			}),
 			rigid(func(gtx C) D {
-				if sw.inPage { // the rail has the same button
-					return D{}
-				}
 				return th.Inset(6, 12, 0, 20).Layout(gtx, func(gtx C) D {
 					return th.Row(gtx, layout.Middle,
 						flexed(1, func(gtx C) D {

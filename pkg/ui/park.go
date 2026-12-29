@@ -77,7 +77,7 @@ func (u *UI) parkIdle() {
 	if after <= 0 || last == 0 || time.Since(time.Unix(0, last)) < after {
 		return
 	}
-	if n, _ := u.queue.Active(); n > 0 {
+	if n, _ := u.queue.Active(); n > 0 || u.fleets.Load() > 0 {
 		return
 	}
 	u.park.mu.Lock()

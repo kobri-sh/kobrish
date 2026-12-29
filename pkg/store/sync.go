@@ -331,8 +331,8 @@ func (d *Data) shared() *Data {
 	st := &s.Settings
 	st.DownloadDir, st.TermDock, st.FolderCounts = "", "", ""
 	st.DownloadAuto, st.OneClick, st.StatsOpen = false, false, false
-	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin = 0, 0, 0
-	st.FoldedCats, st.StartFresh = nil, false
+	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin, st.AtOnce = 0, 0, 0, 0
+	st.FoldedCats, st.OpenFolders, st.StartFresh = nil, nil, false
 	return s
 }
 
@@ -359,8 +359,8 @@ func (d *Data) applyShared(m *Data) {
 	d.Categories = m.Categories
 	s := m.Settings
 	s.DownloadDir, s.TermDock, s.FolderCounts = keep.DownloadDir, keep.TermDock, keep.FolderCounts
-	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin
-	s.FoldedCats, s.StartFresh = keep.FoldedCats, keep.StartFresh
+	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin, s.AtOnce = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin, keep.AtOnce
+	s.FoldedCats, s.OpenFolders, s.StartFresh = keep.FoldedCats, keep.OpenFolders, keep.StartFresh
 	s.DownloadAuto, s.OneClick, s.StatsOpen = keep.DownloadAuto, keep.OneClick, keep.StatsOpen
 	d.Settings = s
 	d.extra = m.extra

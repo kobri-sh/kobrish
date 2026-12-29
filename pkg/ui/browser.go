@@ -328,20 +328,15 @@ func (b *Browser) applyView() {
 	}
 	sftpx.SortEntries(view, b.sortBy, b.desc)
 	b.view = view
-	for p := range b.selected {
-		if !b.has(p) {
-			delete(b.selected, p)
+	if len(b.selected) > 0 { // what isn't in sight isn't selected: Delete would surprise
+		seen := make(map[string]bool, len(b.selected))
+		for _, e := range view {
+			if b.selected[e.Path] {
+				seen[e.Path] = true
+			}
 		}
+		b.selected = seen
 	}
-}
-
-func (b *Browser) has(path string) bool {
-	for _, e := range b.entries {
-		if e.Path == path {
-			return true
-		}
-	}
-	return false
 }
 
 func (b *Browser) setQuery(q string) {

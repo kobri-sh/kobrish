@@ -133,6 +133,23 @@ func (d *Data) Fold(fold bool, ids ...string) {
 	d.Settings.FoldedCats = out
 }
 
+// FoldersOpen reports whether the home page lists the saved folders of a server.
+func (d *Data) FoldersOpen(host string) bool { return slices.Contains(d.Settings.OpenFolders, host) }
+
+// OpenFolders lists the saved folders of a server on the home page, or not.
+func (d *Data) OpenFolders(host string, open bool) {
+	var out []string
+	for _, id := range d.Settings.OpenFolders {
+		if _, known := d.Host(id); known && id != host {
+			out = append(out, id)
+		}
+	}
+	if open {
+		out = append(out, host)
+	}
+	d.Settings.OpenFolders = out
+}
+
 // DeleteCategory removes a category. Its servers stay, without one.
 func (d *Data) DeleteCategory(id string) {
 	d.Fold(false, id)

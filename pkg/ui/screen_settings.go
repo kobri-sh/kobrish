@@ -561,6 +561,7 @@ type editorScreen struct {
 	menu    editMenu
 	cur     editText
 	find    editFind
+	scroll  widget.Scrollbar
 	guessed bool // opened with a double-click: another app may know it better
 	focus   bool // put the caret in the text once it is loaded (desktop)
 }

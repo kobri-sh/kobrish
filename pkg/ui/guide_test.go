@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"io"
 	"net"
 
 	"gioui.org/f32"
@@ -60,6 +61,9 @@ func guideShots(t *testing.T, out, lang string) {
 
 	e, srv := newGuideEnv(t, out, lang)
 	u := e.u
+	// What needs a picker isn't shown without one.
+	u.plat.ChooseFiles = func() ([]io.ReadCloser, error) { return nil, nil }
+	u.plat.CreateFile = func(string) (io.WriteCloser, error) { return nil, os.ErrInvalid }
 	e.shoot(name("02-unlock"), dw, dh)
 	v, err := store.Open(u.plat.DataDir, "correct horse battery")
 	if err != nil {
@@ -86,6 +90,9 @@ func guideShots(t *testing.T, out, lang string) {
 	u.hostEdit.user.Editor.SetText("deploy")
 	e.shoot(name("03-add-server"), dw, dh)
 	u.hostEdit.was = u.hostEdit.form() // leave without a question
+	u.hostEdit.many = true
+	e.shoot(name("03b-several-servers"), dw, dh)
+	u.hostEdit.many = false
 	u.navigateRoot(PageHome)
 	reply := make(chan bool, 1)
 	u.showHostKeyDialog(sshx.HostKeyRequest{Host: "203.0.113.10:22", KeyType: "ssh-ed25519",
@@ -204,8 +211,7 @@ func guideShots(t *testing.T, out, lang string) {
 	u.closeModal()
 	u.navigateRoot(PageTunnels)
 	e.shoot(name("13-tunnels"), dw, dh)
-	u.navigateRoot(PageTransfers)
-	e.shoot(name("15-transfers"), dw, dh)
+	u.guideSeveral(e, name, dw, dh)
 	u.navigateRoot(PageSettings)
 	e.shoot(name("16-settings"), dw, dh)
 
@@ -269,7 +275,102 @@ func guideShots(t *testing.T, out, lang string) {
 	e.shoot(name("24-phone-terminal"), pw, ph)
 	e.shoot(name("readme-mobile-terminal"), pw, ph)
 
+	// Google Play's pictures (kobrish-mobile/scripts/store-pictures.py frames them).
+	e.scale = 2.5
+	const sw, sh = pw * 5 / 2, ph * 5 / 2
+	u.plat.Mobile = true
+	e.fakeLs(sess, sw, sh)
+	e.shoot(name("store-terminal"), pw, ph)
+	u.navigateRoot(PageFiles)
+	e.shoot(name("store-files"), pw, ph)
+	u.navigateRoot(PageHome)
+	e.shoot(name("store-home"), pw, ph)
+	u.navigateRoot(PageTunnels)
+	e.shoot(name("store-tunnels"), pw, ph)
+	u.guideCommand(e, name("store-several"), pw, ph)
+	u.navigateRoot(PageFiles)
+	u.plat.LocalHome = func() string { return "/home/demo" }
+	sess.onLocal = true
+	e.settle(sw, sh, 3*time.Second, func() bool { return u.local != nil && len(u.local.entries) > 0 })
+	e.shoot(name("store-local"), pw, ph)
+	sess.onLocal = false
+
 	u.Shutdown()
+}
+
+// guideSeveral draws the work on several servers, with invented servers and
+// results.
+func (u *UI) guideSeveral(e *shotEnv, name func(string) string, w, h int) {
+	all, back := u.guideHosts()
+	defer back()
+	files := []pickedFile{{name: "index.html", size: 18 << 10}, {name: "app.js", size: 240 << 10}}
+	const dir = "/var/www/my-website"
+
+	u.openSeveral(true, all[:3])
+	sc := &u.sendScr
+	sc.files = files
+	sc.dir.Editor.SetText(dir)
+	e.shoot(name("15-transfers"), w, h)
+	sc.addGroup(u)
+	sc.files = []pickedFile{{name: "my.cnf", size: 2 << 10}}
+	sc.dir.Editor.SetText("/etc/mysql")
+	sc.pick.sel["db-main"], sc.pick.sel["db-copy"], sc.pick.dirty = true, true, true
+	e.frame(w, h)
+	sc.leaveGroup()
+	e.shoot(name("15d-groups"), w, h)
+	sc.drop()
+
+	ago := func(m int) time.Time { return u.now.Add(-time.Duration(m) * time.Minute) }
+	u.data.Transfers = []store.TransferRecord{
+		{Name: "index.html", HostName: "web-01", Upload: true, OK: true, Remote: dir, Size: 258 << 10, Items: 2, Servers: 3, Time: ago(4)},
+		{Name: "my.cnf", HostName: "db-main", Upload: true, Remote: "/etc/mysql", Size: 2 << 10, Servers: 2, Failed: 1, Left: []string{"db-copy"}, Time: ago(12)},
+		{Name: "backup-2026.tar.gz", HostName: "db-main", OK: true, Remote: "/srv/backup-2026.tar.gz", Size: 3 << 20, Time: ago(50)},
+	}
+	u.xferScr.tab = tabHistory
+	e.shoot(name("15b-history"), w, h)
+	u.xferScr.tab = tabUpload
+
+	u.guideCommand(e, name("15c-commands"), w, h)
+}
+
+// guideHosts puts invented servers in place of the others until back is called.
+func (u *UI) guideHosts() (all []store.Host, back func()) {
+	hosts, cats, history := u.data.Hosts, u.data.Categories, u.data.Transfers
+	names := []string{"Web servers", "Databases"}
+	if i18n.RTL() {
+		names = []string{"خوادم الويب", "قواعد البيانات"}
+	}
+	u.data.Hosts, u.data.Categories = nil, nil
+	web, db := u.data.AddCategory(names[0]).ID, u.data.AddCategory(names[1]).ID
+	for i, n := range []string{"web-01", "web-02", "web-03", "db-main", "db-copy"} {
+		c := web
+		if i > 2 {
+			c = db
+		}
+		all = append(all, u.data.PutHost(store.Host{ID: n, Name: n, Addr: "192.0.2." + strconv.Itoa(20+i), User: "deploy", Port: 22, Category: c}))
+	}
+	return all, func() { u.data.Hosts, u.data.Categories, u.data.Transfers = hosts, cats, history }
+}
+
+// guideCommand draws the results of a command, invented too.
+func (u *UI) guideCommand(e *shotEnv, name string, w, h int) {
+	all, back := u.guideHosts()
+	defer back()
+	u.openSeveral(false, all[:3])
+	sc := &u.runScr
+	const cmd = "systemctl is-active nginx"
+	sc.cmd.Editor.SetText(cmd)
+	p := &fleetPart{cmd: cmd}
+	for i, host := range all[:3] {
+		r := &fleetRow{host: host, part: p, state: fleetDone, res: fleetResult{out: "active", hasOut: true}}
+		if i == 2 {
+			r.state, r.res = fleetFailed, fleetResult{out: "inactive", hasOut: true, code: 3}
+		}
+		p.rows = append(p.rows, r)
+	}
+	sc.run = &fleet{u: u, ended: true, cancel: func() {}, parts: []*fleetPart{p}, rows: p.rows}
+	e.shoot(name, w, h)
+	sc.drop()
 }
 
 // fakeLs makes the echo shell of the test server look like a real one: what is

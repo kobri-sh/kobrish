@@ -3,7 +3,6 @@ package ui
 import (
 	"image"
 	"image/color"
-	"path"
 	"slices"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"gioui.org/widget"
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
-	"github.com/kobri-sh/kobrish/pkg/sftpx"
 	"github.com/kobri-sh/kobrish/pkg/store"
 	"github.com/kobri-sh/kobrish/pkg/version"
 )
@@ -44,7 +42,18 @@ func (u *UI) layoutPage(gtx C, p Page) D {
 		u.hostSel.clear()
 		u.hostSel.page = p
 	}
+	if u.impScr.open && p != PageHostImport && !slices.Contains(u.back, PageHostImport) {
+		u.impScr = importScreen{} // left: the password goes with it
+	}
+	u.leaveSeveral(p)
+	if p != PageTransfers {
+		u.xferScr.entered = false
+	}
 	switch p {
+	case PageRunMany:
+		return u.runScr.Layout(gtx, u)
+	case PageHostImport:
+		return u.impScr.Layout(gtx, u)
 	case PageFiles:
 		return u.files.Layout(gtx, u)
 	case PageTerminal:
@@ -95,6 +104,9 @@ func (u *UI) appBar(gtx C, st *appBarState, back bool, title, subtitle string, a
 		gtx.Constraints.Min.Y = gtx.Dp(56)
 		children := []layout.FlexChild{
 			rigid(func(gtx C) D {
+				if !showLead && u.page == PageHome { // the title where the other pages have theirs
+					return layout.Spacer{Width: 44}.Layout(gtx)
+				}
 				if !showLead {
 					return layout.Spacer{Width: 10}.Layout(gtx)
 				}
@@ -142,6 +154,7 @@ func (u *UI) drawerMenu() {
 		{Icon: icKey, Label: i18n.T("nav.keys"), Action: func() { u.navigate(PageKeys) }},
 		{Icon: icSwap, Label: i18n.T("nav.tunnels"), Action: func() { u.navigate(PageTunnels) }},
 		{Icon: icHistory, Label: i18n.T("nav.transfers"), Action: func() { u.navigate(PageTransfers) }},
+		{Icon: icTerminalRaw, Label: i18n.T("nav.commands"), Action: func() { u.navigate(PageRunMany) }},
 		{Icon: icLock, Label: i18n.T("action.lock"), Action: u.lock},
 	}
 	u.openModal(m)
@@ -175,6 +188,10 @@ type hostRowW struct {
 	click, more, term widget.Clickable
 	ctx               bool // for right-clicks
 	held              bool // pressed long enough to select; its release is no click
+
+	fold    widget.Clickable // shows the saved folders
+	folders map[string]*folderRowW
+	drag    folderDrag
 }
 
 func (h *homeScreen) hostRow(id string) *hostRowW {
@@ -219,7 +236,7 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 	if h.fab.Clicked(gtx) || h.addBtn.Clicked(gtx) {
 		u.startNewHost()
 	}
-	for i, act := range []func(){u.openTerminalPage, func() { u.navigate(PageKeys) }, func() { u.navigate(PageTunnels) }, func() { u.navigate(PageTransfers) }} {
+	for i, act := range []func(){func() { u.navigate(PageKeys) }, func() { u.navigate(PageTunnels) }, func() { u.navigate(PageTransfers) }, func() { u.navigate(PageRunMany) }} {
 		if h.tiles[i].Clicked(gtx) {
 			act()
 		}
@@ -232,17 +249,18 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 		layout.Expanded(func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				rigid(func(gtx C) D {
-					if u.class == expanded {
-						return D{}
-					}
-					if len(chosen) > 0 {
+					if len(chosen) > 0 && u.class != expanded {
 						return u.hostSelTop(gtx, chosen)
 					}
 					var find []barAction
 					if !u.tabsOnTop() {
 						find = append(find, barAction{&h.searchBtn, icSearch})
 					}
-					return u.appBar(gtx, &h.bar, false, i18n.T("app.name"), "", find...)
+					title := i18n.T("app.name")
+					if u.class != compact {
+						title = i18n.T("home.servers")
+					}
+					return u.appBar(gtx, &h.bar, false, title, "", find...)
 				}),
 				rigid(func(gtx C) D {
 					if len(u.sessions) == 0 || u.tabsOnTop() {
@@ -286,9 +304,9 @@ func (h *homeScreen) items(u *UI) []layout.Widget {
 	// Quick tiles, on phones: elsewhere the bar at the side has them.
 	if u.class == compact && !h.searching {
 		out = append(out, func(gtx C) D {
-			labels := []string{i18n.T("tile.terminal"), i18n.T("tile.keys"), i18n.T("tile.tunnel"), i18n.T("tile.transfers")}
-			ics := []Icon{icTerminalRaw, icKey, icSwap, icHistory}
-			cols := [][3]color.NRGBA{th.P.TileTerm, th.P.TileKeys, th.P.TileTunnel, th.P.TileXfer}
+			labels := []string{i18n.T("tile.keys"), i18n.T("tile.tunnel"), i18n.T("tile.transfers"), i18n.T("nav.commands")}
+			ics := []Icon{icKey, icSwap, icHistory, icTerminalRaw}
+			cols := [][3]color.NRGBA{th.P.TileKeys, th.P.TileTunnel, th.P.TileXfer, th.P.TileTerm}
 			children := make([]layout.FlexChild, 0, 7)
 			for i := range labels {
 				i := i
@@ -345,7 +363,7 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 			return emptyState(gtx, th, icSearch, i18n.T("hosts.nomatch"), "", nil, "")
 		})
 	}
-	if !searching {
+	if !searching && u.class == compact { // elsewhere it is the title
 		out = append(out, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("home.servers"), "", nil) })
 	}
 	out = append(out, h.cats.groupItems(u, groups, !searching, func(gtx C, host store.Host) D {
@@ -366,12 +384,14 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 		u.connect(host, func(s *Session) { s.showShell("") })
 	}
 	selecting := u.selectingHosts()
-	if right := rightClicked(gtx, &r.ctx); r.more.Clicked(gtx) || right && !selecting {
+	folders := u.homeFolders(host.ID)
+	onFolder := u.folderRowClicks(gtx, r, host, folders)
+	if right := rightClicked(gtx, &r.ctx) && !onFolder; r.more.Clicked(gtx) || right && !selecting {
 		u.hostMenu(host)
 	}
 	on := selecting && u.hostChosen(host)
 	body := func(gtx C) D {
-		return card(gtx, th, func(gtx C) D {
+		head := func(gtx C) D {
 			return th.Inset(12, 4, 12, 14).Layout(gtx, func(gtx C) D {
 				return th.Row(gtx, layout.Middle,
 					rigid(func(gtx C) D {
@@ -409,6 +429,9 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 							spacerH(2),
 							rigid(func(gtx C) D {
 								sub := host.Label()
+								if th.RTL && !th.Fits(gtx, 13, sub) { // cut within the address, whose end would swap sides
+									return th.Name(gtx, 13, sub, th.P.TextSec, false)
+								}
 								if !host.LastUsed.IsZero() {
 									sub = i18n.Dots(sub, i18n.Ago(host.LastUsed, u.now))
 								}
@@ -421,6 +444,7 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 							return D{Size: image.Pt(2*gtx.Dp(44), gtx.Dp(44))}
 						}
 						return th.Row(gtx, layout.Middle,
+							rigid(func(gtx C) D { return u.foldersButton(gtx, r, host.ID, len(folders)) }),
 							rigid(func(gtx C) D {
 								return tipButton(gtx, th, &r.term, icTerminal, 24, 44, th.P.TextSec, i18n.T("tip.terminal"))
 							}),
@@ -429,6 +453,19 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 					}),
 				)
 			})
+		}
+		return card(gtx, th, func(gtx C) D {
+			if len(folders) == 0 {
+				return head(gtx)
+			}
+			parts := []layout.FlexChild{rigid(head)}
+			if u.class == compact {
+				parts = append(parts, rigid(func(gtx C) D { return u.foldersLine(gtx, r, host.ID, len(folders), !selecting) }))
+			}
+			if u.data.FoldersOpen(host.ID) {
+				parts = append(parts, rigid(func(gtx C) D { return u.folderRows(gtx, r, folders, !selecting) }))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, parts...)
 		})
 	}
 	return contextArea(gtx, &r.ctx, func(gtx C) D { return pressable(gtx, th, &r.click, 16, body) })
@@ -442,6 +479,9 @@ func (u *UI) hostMenu(host store.Host) {
 		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.hostServices(host) }},
 		{Icon: icEdit, Label: i18n.T("action.edit"), Action: func() { u.editHost(host) }},
 		{Icon: icCopy, Label: i18n.T("hosts.duplicate"), Action: func() {
+			if !u.roomToSave() {
+				return
+			}
 			c := host
 			c.ID, c.Name, c.LastUsed = "", host.Title()+" "+i18n.T("hosts.copysuffix"), timeZero
 			u.data.PutHost(c)
@@ -503,55 +543,16 @@ func (u *UI) setFavorite(id string, fav bool) {
 	u.save()
 }
 
-// transferRecordRow is an item of the transfers page.
-func (u *UI) transferRecordRow(gtx C, click *widget.Clickable, r store.TransferRecord) D {
-	th := u.th
-	kind, _ := sftpx.Classify(r.Name, 0, false)
-	if path.Ext(r.Name) == "" && r.Size == 0 {
-		kind = sftpx.KindFolder
-	}
-	return pressable(gtx, th, click, 12, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return th.Inset(10, 4, 10, 4).Layout(gtx, func(gtx C) D {
-			return th.Row(gtx, layout.Middle,
-				rigid(func(gtx C) D { return fileIcon(gtx, th, kind, 40) }),
-				spacerW(14),
-				flexed(1, func(gtx C) D {
-					return th.Col(gtx,
-						rigid(func(gtx C) D { return th.Text(gtx, 16, r.Name, th.P.Text, false) }),
-						spacerH(2),
-						rigid(func(gtx C) D {
-							sub := i18n.Dots(r.HostName, i18n.Ago(r.Time, u.now), i18n.Size(r.Size))
-							c := th.P.TextSec
-							if !r.OK {
-								sub = i18n.Dots(r.HostName, i18n.T("xfer.failedshort"))
-								c = th.P.Danger
-							}
-							return th.Text(gtx, 13, sub, c, false)
-						}),
-					)
-				}),
-				rigid(func(gtx C) D {
-					ic, c := Icon(icDownload), th.P.TextMuted
-					if r.Upload {
-						ic = icUpload
-					}
-					if !r.OK {
-						ic, c = icError, th.P.Danger
-					}
-					return drawIcon(gtx, ic, 20, c)
-				}),
-			)
-		})
-	})
-}
-
 func sortHosts(h []store.Host) {
-	for i := 1; i < len(h); i++ {
-		for j := i; j > 0 && hostLess(h[j], h[j-1]); j-- {
-			h[j], h[j-1] = h[j-1], h[j]
+	slices.SortStableFunc(h, func(a, b store.Host) int {
+		switch {
+		case hostLess(a, b):
+			return -1
+		case hostLess(b, a):
+			return 1
 		}
-	}
+		return 0
+	})
 }
 
 func hostLess(a, b store.Host) bool {

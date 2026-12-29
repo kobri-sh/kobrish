@@ -332,12 +332,28 @@ func (u *UI) trialLeft() string {
 }
 
 // proMenu offers Pro: the user picks the amount; every one unlocks it.
-func (u *UI) proMenu() {
-	msg := i18n.T("pro.sync")
+func (u *UI) proMenu() { u.proFor("") }
+
+// proFor is proMenu for someone who just met a limit; why says which one.
+func (u *UI) proFor(why string) {
+	u.proWhy = why
+	msg, sync := i18n.T("pro.sync"), i18n.T("pro.p.sync")
 	if !u.syncAllowed() {
 		msg = i18n.T("pro.ended")
+	} else if u.plat.ProState != nil && u.plat.ProState().TrialEnd.IsZero() {
+		sync = i18n.T("pro.p.synctrial")
 	}
-	m := &Menu{Title: i18n.T("pro.title"), Subtitle: msg, Lead: icStar}
+	if why != "" {
+		msg = why
+	}
+	m := &Menu{Title: i18n.T("pro.title"), Subtitle: msg, Lead: icStar, Note: i18n.T("pro.terms"), Points: []string{
+		sync,
+		i18n.F("pro.p.servers", freeHosts, freeConns),
+		i18n.T("pro.p.copy"),
+		i18n.T("pro.p.several"),
+		i18n.T("pro.p.sorted"),
+		i18n.T("pro.p.services"),
+	}}
 	if u.plat.ProTiers != nil {
 		for _, t := range u.plat.ProTiers() {
 			m.Items = append(m.Items, MenuItem{Icon: icStar, Label: i18n.F("pro.tier", i18n.Keep(t.Price)), Action: func() {
@@ -356,17 +372,20 @@ func (u *UI) proMenu() {
 			// The store is only asked once the offer is opened: give it a
 			// moment before saying it didn't answer. proChanged fills the menu
 			// when the prices arrive.
-			m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("pro.loading"), Action: u.proMenu})
+			m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("pro.loading"), Action: u.proAgain})
 		} else {
 			m.Items = append(m.Items, MenuItem{Icon: icRefresh, Label: i18n.T("pro.noprices"), Action: func() {
 				u.proWait = time.Time{}
-				u.proMenu()
+				u.proAgain()
 			}})
 		}
 	}
 	u.proSheet = m
 	u.openModal(m)
 }
+
+// proAgain fills the open offer again.
+func (u *UI) proAgain() { u.proFor(u.proWhy) }
 
 // proPriceWait is how long the Pro offer waits for the store's prices before
 // it says they couldn't be had.
@@ -380,7 +399,7 @@ func (u *UI) proWaiting() bool {
 		time.AfterFunc(proPriceWait, func() {
 			u.post(func() {
 				if u.proSheet != nil && u.modal == Modal(u.proSheet) {
-					u.proMenu()
+					u.proAgain()
 				}
 			})
 		})
@@ -415,7 +434,7 @@ func (u *UI) proChanged() {
 		u.toastMsg(i18n.T("pro.thanks"))
 		u.startSync(false)
 	} else if open {
-		u.proMenu()
+		u.proAgain()
 	}
 	u.hadPro = has
 	u.plat.Invalidate()

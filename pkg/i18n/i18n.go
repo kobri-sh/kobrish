@@ -132,6 +132,8 @@ func Plural(key string, n int) string {
 			form = "two"
 		case n%100 >= 3 && n%100 <= 10:
 			form = "few"
+		case n >= 100 && n%100 < 3: // "1000 خادم", unlike "20 خادمًا"
+			form = "hundred"
 		}
 	} else if n == 1 {
 		form = "one"

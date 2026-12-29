@@ -36,8 +36,13 @@ func TestOffscreenTerminalDoesNotRedraw(t *testing.T) {
 	// Off screen: the home page is in front.
 	u.navigate(PageHome)
 	e.frame(w, h)
-	time.Sleep(100 * time.Millisecond) // let the prompt and earlier output settle
-	r0 := redraws.Load()
+	// Let earlier output settle, and the look at the vault's file, once a second,
+	// that finds the last save.
+	r0 := int64(-1)
+	for r0 != redraws.Load() {
+		r0 = redraws.Load()
+		time.Sleep(1200 * time.Millisecond)
+	}
 	tt.SendText("hidden")
 	if !waitFor(2*time.Second, func() bool { return strings.Contains(tt.ScreenText(), "hidden") }) {
 		t.Fatal("echo never arrived")

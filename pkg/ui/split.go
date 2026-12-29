@@ -8,6 +8,7 @@ import (
 	"gioui.org/gesture"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/unit"
@@ -26,6 +27,7 @@ import (
 type termGroup struct {
 	root  *splitNode
 	front *termTab // the part used last
+	zoom  *termTab // the part that fills the tab for now, over the others; not saved
 }
 
 // splitNode is a part of the tab: a shell, or two nodes with an edge between.
@@ -118,6 +120,9 @@ func (s *Session) setFront(tab *termTab) {
 	if i := slices.Index(s.Terms, tab); i >= 0 {
 		s.ActiveTerm = i
 		tab.in.front = tab
+		if tab.in.zoom != tab {
+			tab.in.zoom = nil
+		}
 	}
 }
 
@@ -130,7 +135,7 @@ func (s *Session) joinTerm(tab, of *termTab, down bool) {
 	}
 	n.a, n.b = &splitNode{tab: of}, &splitNode{tab: tab}
 	n.tab, n.down, n.at = nil, down, 0.5
-	tab.in = g
+	tab.in, g.zoom = g, nil
 	// The parts of a tab follow each other in s.Terms.
 	s.Terms = slices.DeleteFunc(s.Terms, func(x *termTab) bool { return x == tab })
 	s.Terms = slices.Insert(s.Terms, slices.Index(s.Terms, of)+1, tab)
@@ -150,6 +155,9 @@ func (g *termGroup) partGone(tab *termTab) *termTab {
 		rest = up.b
 	}
 	*up = *rest
+	if g.zoom == tab || !g.split() {
+		g.zoom = nil
+	}
 	next := up
 	for next.tab == nil {
 		next = next.a
@@ -257,6 +265,50 @@ func (s *Session) goPart(dir key.Name) bool {
 	return true
 }
 
+// zoomPart makes the part in front fill its tab, or shows all of them again. The
+// others go on running. It reports false if the tab isn't split.
+func (s *Session) zoomPart() bool {
+	g := s.frontGroup()
+	if g == nil || !g.split() {
+		return false
+	}
+	tab := s.Terms[s.ActiveTerm]
+	if g.zoom != nil {
+		g.zoom = nil
+	} else {
+		g.zoom = tab
+	}
+	tab.t.RequestFocus(false)
+	return true
+}
+
+// zoomChip says that a part hides the others, and brings them back.
+func (u *UI) zoomChip(gtx C, s *Session) D {
+	if s == nil || s.frontGroup() == nil || s.frontGroup().zoom == nil {
+		return D{}
+	}
+	th, g, click := u.th, s.frontGroup(), &u.termScr.unzoom
+	parts := g.root.parts()
+	return th.Inset(0, 6, 0, 6).Layout(gtx, func(gtx C) D {
+		gtx.Constraints.Min = image.Point{}
+		d := pressable(gtx, th, click, 8, func(gtx C) D {
+			return box(gtx, 8, th.P.TermChromeHi, th.P.TermChromeBorder, func(gtx C) D {
+				return th.Inset(5, 8, 5, 7).Layout(gtx, func(gtx C) D {
+					return th.Row(gtx, layout.Middle,
+						rigid(func(gtx C) D { return drawIcon(gtx, icFullscreenExit, 16, th.P.TermChromeText) }),
+						spacerW(5),
+						rigid(func(gtx C) D {
+							return th.Text(gtx, 12, itoa(slices.Index(parts, g.zoom)+1)+"/"+itoa(len(parts)), th.P.TermChromeText, true)
+						}),
+					)
+				})
+			})
+		})
+		tooltip(gtx, th, click, d.Size, i18n.T("term.allparts"), false)
+		return d
+	})
+}
+
 // outside is how far v is from the range a to b.
 func outside(v, a, b int) int { return max(a-v, v-b, 0) }
 
@@ -269,6 +321,13 @@ func (u *UI) layoutTerms(gtx C, s *Session) D {
 	u.splitDp = gtx.Metric.PxPerDp
 	g.front = s.Terms[s.ActiveTerm]
 	size := gtx.Constraints.Max
+	if g.zoom != nil && g.zoom == g.front {
+		// The others keep the places they had, for Alt and the arrows.
+		gtx.Constraints.Min = size
+		u.layoutTerm(gtx, g.zoom.t)
+		return D{Size: size}
+	}
+	g.zoom = nil
 	u.layoutSplit(gtx, s, g, g.root, image.Rectangle{Max: size})
 	return D{Size: size}
 }

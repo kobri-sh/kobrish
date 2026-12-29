@@ -143,11 +143,15 @@ func (u *UI) browsers() []*Browser {
 func (u *UI) forgetVault() {
 	u.resume.release()
 	u.disconnectAll()
+	u.clearOpened()
 	if u.vault != nil {
 		u.vault.Close()
 	}
 	// Empty rather than nil: background work that ends late still reads it.
 	u.vault, u.data, u.saveDue = nil, store.NewData(), false
+	u.impScr = importScreen{}
+	u.sendScr.drop()
+	u.runScr.drop()
 	u.back = u.back[:0]
 	u.modal, u.over = nil, nil
 	u.locked = true

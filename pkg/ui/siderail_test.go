@@ -1,14 +1,15 @@
 package ui
 
 import (
+	"github.com/kobri-sh/kobrish/pkg/i18n"
+	"strings"
 	"testing"
 	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
-
-	"github.com/kobri-sh/kobrish/pkg/store"
+	"gioui.org/widget"
 )
 
 // TestHiddenRail: the rail comes out when the pointer rests at the edge, and
@@ -75,71 +76,340 @@ func TestHiddenRail(t *testing.T) {
 	}
 }
 
-// TestConnectPage: without an open server the files page lists the saved ones,
-// and typing part of a name and Enter connects.
-func TestConnectPage(t *testing.T) {
-	e, srv, s, wait := criticalEnv(t, false)
+// TestNoServerOpen: on a wide window the files page goes with the last server,
+// and the bar at the side has no item for it.
+func TestNoServerOpen(t *testing.T) {
+	e, _, s, _ := criticalEnv(t, false)
 	u := e.u
-	u.data.PutHost(store.Host{Name: "billing", Addr: srv.Addr, Port: srv.Port, User: srv.User, Password: srv.Password, Auth: store.AuthPassword})
-	s.State = sFailed
-	u.askClose(s)
 	u.navigateRoot(PageFiles)
-	wait("list", func() bool { return u.files.connect != nil })
-	// Back from another page, and after a window over it, typing goes to its search again.
-	u.navigateRoot(PageSettings)
 	e.frame(1280, 800)
-	u.navigateRoot(PageFiles)
-	focused := func() bool {
-		return u.files.connect != nil && e.router.Source().Focused(&u.files.connect.field.Editor)
-	}
-	wait("keyboard", focused)
-	u.openSwitcher(swAll)
-	wait("other list", func() bool { return !focused() })
-	u.closeModal()
-	wait("keyboard after the list", focused)
-	sw := u.files.connect
-	sw.field.Editor.SetText("bill")
-	wait("found", func() bool { return sw.cur.id != "" && sw.query == "bill" })
-	e.router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
-	wait("connected", func() bool {
-		if d, ok := u.modal.(*Dialog); ok {
-			d.press(u, 1) // the server's key
+	for _, it := range u.railItems() {
+		if it.act == nil && (it.page == PageFiles || it.page == PageTerminal) {
+			t.Error("the tabs lead there already")
 		}
-		return u.active != nil && u.active.connected() && u.active.Host.Name == "billing"
-	})
+	}
+	if u.page != PageFiles {
+		t.Fatal("not on the files page")
+	}
+	s.State = sFailed
+	s.tabCls.Click()
 	e.frame(1280, 800)
-	if u.files.connect != nil || u.page != PageFiles {
-		t.Error("the list is kept, or another page shown")
+	e.frame(1280, 800)
+	if len(u.sessions) != 0 || u.page != PageHome {
+		t.Fatalf("%d servers, page %v", len(u.sessions), u.page)
+	}
+	// A narrow window has the files and the terminal on pages of their own.
+	e.frame(900, 700)
+	if n := len(u.railItems()); n != 8 {
+		t.Errorf("%d items", n)
 	}
 }
 
-// TestTabCategory: an open server can be put into a category from its tab.
-func TestTabCategory(t *testing.T) {
-	e, _, s, _ := criticalEnv(t, true)
+// TestHomeFolders: the saved folders of a server under its card.
+func TestHomeFolders(t *testing.T) {
+	e, _, s, wait := criticalEnv(t, false)
 	u := e.u
-	has := func() bool {
-		for _, it := range u.serverItems(s) {
-			if it.Icon == Icon(icLabel) {
-				it.Action()
-				return true
+	dir := s.Remote.Path
+	u.data.Bookmarks = nil
+	u.data.ToggleBookmark("h1", dir, "x")
+	u.data.ToggleBookmark("h1", dir+"/assets", "assets")
+	u.navigateRoot(PageHome)
+	e.frame(1280, 800)
+	r := u.home.hostRow("h1")
+	if len(r.folders) != 2 || u.data.FoldersOpen("h1") {
+		t.Fatalf("%d folders, open %v", len(r.folders), u.data.FoldersOpen("h1"))
+	}
+	r.fold.Click()
+	e.frame(1280, 800)
+	e.frame(1280, 800)
+	if !u.data.FoldersOpen("h1") || u.page != PageHome {
+		t.Fatal("the button doesn't list them, or opened the server")
+	}
+	id := u.data.Bookmarks[1].ID
+	r.folder(id).click.Click()
+	wait("the folder", func() bool { return u.page == PageFiles && u.active == s && s.Remote.Path == dir+"/assets" })
+
+	// While choosing servers a folder isn't opened.
+	u.navigateRoot(PageHome)
+	u.hostSel.set(true, "h1")
+	e.frame(1280, 800)
+	r.folder(id).click.Click()
+	e.frame(1280, 800)
+	e.frame(1280, 800)
+	if u.page != PageHome {
+		t.Error("opened while choosing")
+	}
+	u.hostSel.set(false, "h1")
+	e.frame(1280, 800)
+
+	// A right-click is about the folder, not the server.
+	at := f32.Pt(0, 0)
+	for y := float32(90); y < 400 && at.Y == 0; y += 8 {
+		p := f32.Pt(500, y)
+		e.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonSecondary, Position: p},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: p})
+		e.frame(1280, 800)
+		e.frame(1280, 800)
+		if m, ok := u.modal.(*Menu); ok && len(m.Items) == 2 {
+			at = p
+			m.Items[1].Action()
+		}
+		u.modal = nil
+	}
+	if at.Y == 0 || len(u.data.Bookmarks) != 1 {
+		t.Fatalf("at %v, %d left", at, len(u.data.Bookmarks))
+	}
+
+	// The × of a row takes it out, without opening it.
+	r.folder(u.data.Bookmarks[0].ID).del.Click()
+	e.frame(1280, 800)
+	e.frame(1280, 800)
+	if len(u.data.Bookmarks) != 0 || u.page != PageHome {
+		t.Fatalf("×: %d left, page %v", len(u.data.Bookmarks), u.page)
+	}
+}
+
+// TestHomeFoldersPhone: on a phone with Pro a line below the card lists them, and their
+// menu (⋮, or holding one) opens, moves and removes; holding isn't choosing the server.
+func TestHomeFoldersPhone(t *testing.T) {
+	e, _, s, wait := criticalEnv(t, true)
+	u := e.u
+	const w, h = 360, 780
+	dir := s.Remote.Path
+	u.data.Bookmarks = nil
+	for _, n := range []string{"", "/assets", "/public"} {
+		u.data.ToggleBookmark("h1", dir+n, "x")
+	}
+	bought := false
+	u.plat.ProState = func() ProState { return ProState{Bought: bought} }
+	if u.homeFolders("h1") != nil {
+		t.Error("shown without Pro")
+	}
+	bought = true
+	u.navigateRoot(PageHome)
+	e.frame(w, h)
+	r := u.home.hostRow("h1")
+	tapUntil := func(what string, ok func() bool) f32.Point {
+		t.Helper()
+		for y := float32(200); y < 700; y += 10 {
+			p := f32.Pt(180, y)
+			e.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, Position: p},
+				pointer.Event{Kind: pointer.Release, Source: pointer.Touch, Position: p})
+			e.frame(w, h)
+			e.frame(w, h)
+			if ok() {
+				return p
+			}
+			if u.page != PageHome {
+				u.navigateRoot(PageHome)
+				e.frame(w, h)
 			}
 		}
-		return false
+		t.Fatal(what)
+		return f32.Point{}
 	}
-	c := u.data.AddCategory("Clients")
-	if !has() {
-		t.Fatal("not in the menu")
+	tapUntil("the line doesn't list them", func() bool { return u.data.FoldersOpen("h1") })
+	if u.page != PageHome {
+		t.Fatal("the line opened the server")
 	}
-	for _, it := range u.modal.(*Menu).Items {
-		if it.Label == "Clients" {
-			it.Action()
+
+	order := func() (out string) {
+		for _, b := range u.data.Folders("h1") {
+			out += strings.TrimPrefix(b.Path, dir) + ","
+		}
+		return out
+	}
+	menu := func() *Menu {
+		t.Helper()
+		m, ok := u.modal.(*Menu)
+		u.modal = nil
+		if !ok {
+			t.Fatalf("no menu: %T", u.modal)
+		}
+		return m
+	}
+	press := func(m *Menu, key string) {
+		t.Helper()
+		for _, it := range m.Items {
+			if it.Label == i18n.T(key) {
+				it.Action()
+				return
+			}
+		}
+		t.Fatalf("no %s in the menu", key)
+	}
+	folder := func(n string) *folderRowW {
+		for _, b := range u.data.Bookmarks {
+			if b.Path == dir+n {
+				return r.folder(b.ID)
+			}
+		}
+		return nil
+	}
+	folder("/assets").del.Click()
+	e.frame(w, h)
+	m := menu()
+	if len(m.Items) != 4 || len(u.data.Bookmarks) != 3 {
+		t.Fatalf("%d entries, %d folders", len(m.Items), len(u.data.Bookmarks))
+	}
+	press(m, "cat.up")
+	if order() != "/assets,,/public," {
+		t.Errorf("moved up: %q", order())
+	}
+	e.frame(w, h)
+	folder("/public").del.Click()
+	e.frame(w, h)
+	if m = menu(); len(m.Items) != 3 {
+		t.Error("the last one can go down")
+	}
+	press(m, "fold.remove")
+	if order() != "/assets,," {
+		t.Errorf("removed: %q", order())
+	}
+	e.frame(w, h)
+
+	// Holding one.
+	p := tapUntil("no folder found", func() bool { return u.page == PageFiles && s.Remote.Path == dir+"/assets" || s.Remote.loading })
+	wait("the folder", func() bool { return u.page == PageFiles && s.Remote.Path == dir+"/assets" && !s.Remote.loading })
+	u.navigateRoot(PageHome)
+	e.frame(w, h)
+	e.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, Position: p})
+	wait("the menu", func() bool { e.frame(w, h); return u.modal != nil })
+	e.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, Position: p})
+	e.frame(w, h)
+	if u.selectingHosts() {
+		t.Error("holding a folder chose the server")
+	}
+	if m = menu(); !strings.HasSuffix(m.Title, "assets") && !strings.Contains(m.Title, "assets") {
+		t.Errorf("the menu of %q", m.Title)
+	}
+	e.frame(w, h)
+	e.frame(w, h)
+	if u.page != PageHome {
+		t.Error("letting go opened it")
+	}
+	// Dragging a finger scrolls.
+	r.drag = folderDrag{}
+	e.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, Position: p},
+		pointer.Event{Kind: pointer.Move, Source: pointer.Touch, Position: p.Add(f32.Pt(0, 60))},
+		pointer.Event{Kind: pointer.Release, Source: pointer.Touch, Position: p.Add(f32.Pt(0, 60))})
+	e.frame(w, h)
+	if order() != "/assets,," {
+		t.Error("a finger moved it")
+	}
+}
+
+// TestSelectedThenFiltered: files that the search hides are no longer selected,
+// and the buttons of an empty selection do nothing.
+func TestSelectedThenFiltered(t *testing.T) {
+	e, _, s, _ := criticalEnv(t, false)
+	u, b := e.u, s.Remote
+	u.navigateRoot(PageFiles)
+	b.selectAll()
+	b.setQuery("config")
+	if es := b.selection(); len(es) != 1 || len(b.selected) != 1 {
+		t.Fatalf("%d of %d selected", len(es), len(b.selected))
+	}
+	e.frame(1280, 800)
+	b.setQuery("nothing has this name")
+	if b.selecting() {
+		t.Fatal("selected without being shown")
+	}
+	b.selected["/gone"] = true
+	for _, c := range []*widget.Clickable{&b.delBtn, &b.dlBtn, &b.renBtn, &b.copyBtn, &b.cutBtn, &b.moreBtn} {
+		c.Click()
+		e.frame(1280, 800)
+		e.frame(1280, 800)
+		u.modal = nil
+	}
+}
+
+// TestArrowToHome: beside the rail every page has an arrow that leads to Home,
+// except Home.
+func TestArrowToHome(t *testing.T) {
+	e, u := openEnv(t)
+	for _, w := range []int{1280, 800} {
+		for page, bar := range map[Page]*appBarState{PageKeys: &u.keysScr.bar, PageTunnels: &u.tunScr.bar,
+			PageTransfers: &u.xferScr.bar, PageSettings: &u.setScr.bar, PageHostEdit: &u.hostEdit.bar} {
+			u.navigateRoot(PageHome)
+			if page == PageHostEdit {
+				u.startNewHost()
+			} else {
+				u.navigateRoot(page)
+			}
+			e.frame(w, 800)
+			bar.lead.Click()
+			e.frame(w, 800)
+			if u.page != PageHome || u.modal != nil {
+				t.Errorf("%d wide: the arrow of page %d leads to %d", w, page, u.page)
+			}
 		}
 	}
-	if h, _ := u.data.Host(s.Host.ID); h.Category != c.ID {
-		t.Error("not moved")
+}
+
+// TestFolderDrag: the saved folders of a server are put in order with the mouse.
+func TestFolderDrag(t *testing.T) {
+	e, _, _, _ := criticalEnv(t, false)
+	u := e.u
+	u.data.Bookmarks = nil
+	for _, d := range []string{"/a", "/b", "/c"} {
+		u.data.ToggleBookmark("h1", d, d[1:])
 	}
-	u.plat.ProState = func() ProState { return ProState{} }
-	if has() {
-		t.Error("offered without Pro")
+	u.data.OpenFolders("h1", true)
+	u.navigateRoot(PageHome)
+	e.frame(1280, 800)
+	e.frame(1280, 800)
+	order := func() (out string) {
+		for _, b := range u.data.Folders("h1") {
+			out += b.Name
+		}
+		return
+	}
+	send := func(k pointer.Kind, y float32) {
+		ev := pointer.Event{Kind: k, Source: pointer.Mouse, Position: f32.Pt(500, y)}
+		if k != pointer.Release {
+			ev.Buttons = pointer.ButtonPrimary
+		}
+		e.router.Queue(ev)
+		e.frame(1280, 800)
+	}
+	// Find the first row.
+	r, top := u.home.hostRow("h1"), float32(0)
+	for y := float32(90); y < 500 && top == 0; y += 4 {
+		send(pointer.Press, y)
+		if r.drag.down {
+			top = y
+		}
+		e.router.Queue(pointer.Event{Kind: pointer.Cancel})
+		e.frame(1280, 800)
+	}
+	if top == 0 {
+		t.Fatal("no rows")
+	}
+	top += 15
+	drag := func(from, to float32) {
+		send(pointer.Press, from)
+		for i := float32(1); i <= 4; i++ {
+			send(pointer.Move, from+(to-from)*i/4)
+		}
+		send(pointer.Release, to)
+		e.frame(1280, 800)
+		e.frame(1280, 800)
+	}
+	drag(top, top+200)
+	if order() != "bca" || u.page != PageHome {
+		t.Fatalf("first to the end: %s, page %v", order(), u.page)
+	}
+	drag(top+76, top+38)
+	if order() != "bac" {
+		t.Fatalf("last one up: %s", order())
+	}
+	drag(top, top+3) // hardly moved: a click
+	if order() != "bac" || u.page != PageFiles {
+		t.Errorf("a click: %s, page %v", order(), u.page)
+	}
+	u.data.ToggleBookmark("h1", "/d", "d")
+	if order() != "bacd" {
+		t.Errorf("a new one: %s", order())
 	}
 }
