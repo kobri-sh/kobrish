@@ -54,13 +54,14 @@ again, so don't forget it.
 
 ## 2. Add a server
 
-Press **Add Servers** (in the bar at the side on a computer, the "+" button of the home page on a phone). On phones, 7 servers can be saved without [KobriSH Pro](#on-phones-kobrish-pro). Under **One server**, fill in:
+Press **Add Servers** (in the bar at the side on a computer, above the list on the home page on a phone). On phones, 7 servers can be saved without [KobriSH Pro](#on-phones-kobrish-pro). Under **One server**, fill in:
 
 | Field | What to enter |
 |---|---|
 | Name (optional) | A label such as "Web server". Empty means the address is shown. |
 | Host | Only the name or IP address, for example `example.com` or `192.168.1.10`. |
 | Port | Usually `22`. |
+| Connect through | **Directly**, or the network of a gateway ([Through another server](#through-another-server)). |
 | User | The account on the server, for example `demo`. |
 | Authentication | **Password**, **Key** or **SSH agent** (see below). |
 | Start folder (optional) | The folder to open first. Empty means your home folder. |
@@ -88,6 +89,33 @@ and the password once for all, or choose a key, then add them. Passwords don't g
 you type is kept in the vault. On phones this is part of [KobriSH Pro](#on-phones-kobrish-pro).
 
 ![Several servers: the three steps, with the table to fill in](guide/en-03b-several-servers.png)
+
+### Through another server
+
+Some servers can only be reached from another one, for example those in an office network behind a single server that you can log in to.
+That server is their **gateway**. Save it like any other, then open **Gateways** (at the side on a computer, in the ☰ menu on a phone):
+
+1. Press **New network**, name it, and choose the gateway.
+2. Press **Choose** in its card and tick the servers behind it.
+
+The same choice is under **Connect through** in each server's **⋮** menu and form, and for a whole category in its **⋮** menu.
+
+- **Several gateways:** a network can have up to 3. They are tried in order, and the next one is used when one doesn't answer. Drag them
+  to change the order, or use **Make it the first** in the **⋮** menu.
+- **Another gateway instead:** **⋮** > **Replace with another server…** changes it for all servers behind it at once.
+- **A gateway behind another one:** when this device can't reach a gateway by itself, choose the other network in its form under
+  **Connect through**, or tick it under **Choose** in the other network. KobriSH then goes through both. This helps when only one of
+  your devices has the VPN. There can be two gateways in a row.
+- **Only when needed:** KobriSH tries to connect directly first, and uses the gateway only if that fails. It does so with servers it has
+  connected to before, and only if the fingerprint is the server's. Turn it off to always go through the gateway.
+- Enter the address of a server as the gateway uses it, for example `192.168.10.21`.
+- KobriSH connects to the gateway by itself, without a tab, and uses one connection to it for all the servers behind it.
+- The gateway only passes the connection on. It sees neither your passwords for the other servers nor what you do there, and
+  KobriSH checks the fingerprint of each server as usual.
+- This device has to reach the first gateway by SSH, and the SSH settings of every gateway have to allow
+  forwarding (`AllowTcpForwarding`, on by default).
+
+On phones one server behind one gateway is free. More servers or gateways are part of [KobriSH Pro](#on-phones-kobrish-pro).
 
 ### Important servers
 
@@ -123,10 +151,13 @@ On a phone the open servers are in a row above them: tap one to go to it.
 Each server card has a menu (⋮, or a right-click on a computer) with:
 
 - **Browse files** and **Open terminal**
-- **Edit**, **Duplicate** (a copy to change, handy for similar servers) and **Delete**
-- **Pin to top**: the server comes before the others and gets a star
+- **Edit**
+- **Connect through…**: has it [connect through a gateway](#through-another-server), or directly again
 - **Move to category**: puts the server in a group, moves it to another, or back to **General**
+- **Duplicate**: a copy to change, handy for similar servers
+- **Pin to top**: the server comes before the others and gets a star
 - **Select**: starts a selection with this server
+- **Disconnect** and **Delete**, always last and in red
 
 A dot beside a server's name shows its connection: green is connected.
 
@@ -138,24 +169,26 @@ adds one server and Shift+click everything up to it. Then you can:
 - **Connect** or **Disconnect** all of them. Connecting opens no terminals. On phones without Pro, up to 5 servers are
   connected at once
 - **Delete** them. KobriSH shows their names and asks first. If you use sync, your other devices delete them too
-- from the menu, pin them to the top, unpin them, or move them to a category
-- from the menu, [upload files to them](#8-transfers) or [run a command on them](#commands-on-many-servers)
+- from the menu, move them to a category, pin them to the top or unpin them
 
 **Select All** takes every server on the page, also in categories whose servers are hidden. Back, or Esc on a computer, ends the selection.
 
 ### Categories
 
 On the home page, **New category** makes a group with any name you like: clients, work, home. Put a server in
-one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to hide or show its servers, or **Hide all servers** above the list for all of them. The **⋮** beside a category, **General** too, connects to all its servers at once;
-KobriSH remembers it on each device. Deleting a category never deletes its servers.
+one from its menu or its edit page, and move it to another the same way. Servers you leave out are under **General**. Tap a category's name to hide or show its servers, or **Hide all servers** above the list for all of them. They are hidden at first, and what you show or hide stays so, also after closing KobriSH; each device remembers its own. Deleting a category never deletes its servers.
 
-A category's menu has:
+**General** always comes first. On a computer, drag the other categories up or down to put them in order, and the servers inside a category too.
+On a phone, use **Move up** and **Move down** in the **⋮** menu. Servers pinned to the top stay above the others.
+
+The **⋮** beside a category, **General** too, has:
 
 - **Connect all**: connects to every server in it, without opening terminals. The category then shows how many are connected
-- **Disconnect all**: disconnects them and closes their tabs. KobriSH asks first if files are being copied or something is running there
+- **Rename**, but not for **General**
+- **Connect through…**: has all of them [connect through a gateway](#through-another-server), or directly again
 - **Select its servers**: starts a selection with all of them
-- **Add servers**: moves several servers into it at once
-- **Rename**, **Move up**, **Move down** and **Delete**
+- **Disconnect all**: disconnects them and closes their tabs. KobriSH asks first if files are being copied or something is running there
+- **Delete**, but not for **General**
 
 Sync carries the categories to your other devices. On phones, categories are part of [KobriSH Pro](#on-phones-kobrish-pro).
 
@@ -185,7 +218,9 @@ go to that server: its folder and terminals are as you left them. An important s
   the keyboard; tap the server's name then.
 
 **Search:** the magnifier at the top (Ctrl+Shift+K) finds open servers, saved servers and saved folders. Type a part of the
-name or address and press Enter to go there. **Add server** in the list saves a new one.
+name or address and press Enter to go there. The lists start folded: a click on **Open servers**, **Saved servers**, **Saved folders** or a
+category shows or hides them, and it stays so. Typing finds what is folded too. Other long lists to choose from, such as categories,
+networks, keys, saved folders and the server of a tunnel, fold behind an arrow in the same way and have a search of their own.
 
 On Windows and Linux, drag the empty part of the bar to move the window; a double-click maximizes it. If you prefer the title
 bar of your system, turn on **System title bar** in the settings, under Appearance.
@@ -204,11 +239,11 @@ KobriSH warns you before stopping a service your own connection may depend on, s
 
 **Moving around**
 
-- **Computer:** the tabs at the top lead to the open servers, and the bar at the side to Home, Key Manager, Tunnels, Transfers,
+- **Computer:** the tabs at the top lead to the open servers, and the bar at the side to Home, Key Manager, Tunnels, Gateways, Transfers,
   Commands, Add Servers and Settings. A narrow window has Files and Terminals in that bar too. For more room, turn on **Hide the side bar** in the settings, or press Ctrl+Shift+B:
   it then comes out when the pointer touches the edge of the window.
-- **Phone:** the bar at the bottom leads to Connections, Files, Terminals and Settings. Keys, Tunnels,
-  Transfers and Commands are tiles on the home page, and in the ☰ menu.
+- **Phone:** the bar at the bottom leads to Home, Files, Terminals and Settings. The ☰ menu at the top has Key Manager, Tunnels,
+  Gateways, Transfers, Commands and Lock.
 
 ## 4. Files
 
@@ -301,7 +336,7 @@ If somebody else saved the file while you had it open, KobriSH asks before repla
 
 Uploads and downloads go into a queue at the bottom. Several files are copied at the same time. A transfer
 that was cut off continues where it stopped, and each one can be cancelled. **Clear finished** empties the list.
-On a computer the queue goes away by itself a few seconds after everything has succeeded.
+On a computer it is one line with the progress of all: click it to see each file, and it stays so. The queue goes away by itself a few seconds after everything has succeeded.
 The **Transfers** page keeps the history.
 
 ## 5. Terminal
@@ -370,9 +405,9 @@ settings and master password, and a change in one shows in the other.
 
 ## 6. SSH keys
 
-A key lets you sign in without typing a password. Open **Key Manager** (on phones the **Keys** tile).
+A key lets you sign in without typing a password. Open **Key Manager** (on a phone in the ☰ menu).
 
-- **Generate key**: pick a name and a type. **Ed25519 (recommended)** suits almost every server.
+- **New key**: pick a name and a type. **Ed25519 (recommended)** suits almost every server.
   **Post-quantum** keys stay safe from future quantum computers too, but the server needs OpenSSH 10.6 or newer.
 - **Import key**: paste a private key, **Load from file**, or on a computer pick one of the **Keys found in
   ~/.ssh**. The key itself isn't shown, only its type and fingerprint. Enter the passphrase if it asks for one. A key you already saved isn't added twice.
@@ -393,7 +428,7 @@ Each key's menu has:
 
 ## 7. Tunnels
 
-A tunnel forwards a port through one of your servers. Open **Tunnels** and press **Add tunnel**:
+A tunnel forwards a port through one of your servers. Open **Tunnels** and press **New tunnel**:
 
 | Type | What it does | Example |
 |---|---|---|
@@ -441,28 +476,36 @@ The **Commands** page runs one command on all the servers you tick. On phones it
 
 This is the same for uploads and commands:
 
-- **Servers at the same time** is how many work at once; the others wait. It starts at 5: type any number. Above 50, KobriSH asks
-  before it starts. A large number uses more battery and memory.
+- **One by one** is chosen at the start: each server begins when the one before it is done. With **Concurrent** several work at once, and the
+  others wait: type how many under **Servers at the same time**. Above 50, KobriSH asks before it starts. A large number uses more battery
+  and memory. Uploads and commands each keep their own choice.
+- **Hide all servers** and **Show all servers** fold the categories. All are hidden at first; what you show or hide stays so, on each of the two pages
+  separately. A search looks in hidden categories too.
 - Servers you connect to for the first time are shown on one page with their fingerprints, to check before you trust them. A server
   whose key has changed is refused. [Important servers](#important-servers) ask one by one.
 - If the first 10 servers all fail, the work stops and KobriSH asks whether to go on.
-- You can leave the page: the work goes on. **Stop** ends it, and **Try the failed ones again** repeats only those.
+- The arrow beside a server, a command or an upload hides or shows its result, **Hide all results** and **Show all results** do it for all. At first
+  only those where something failed are open. Once you use **Show all results**, later results start open too, until you hide all of them. Of a long output you see the end: **Show all output** shows more.
+- Back leads from the results to what you had chosen, to change it and start again. **Last result** at the top opens the results again.
+- **Clear all** empties the page once the work is over: the commands or files you chose, and the results. Nothing changes on the servers, and
+  uploads stay in **History**.
+- You can leave the page: the work goes on. **Stop** ends it, and **Retry failed** repeats only those.
 - KobriSH uses the connection of a server that is open, and closes the others when they are done.
 
 ### Different work for different servers
 
-To upload other files to other servers, or run another command there, press **Another group** beside the main button. Choose the files
-and folder, or type the command, tick its servers and press **Done**. All groups are then in one list: change one with the pencil, remove
-it with ×, and start them together. There can be up to 5 groups, with any number of servers in each.
+To upload other files to other servers, or run another command, press **Other files** or **Another command** beside the main button. What you
+had chosen folds into a line, and the new one opens below it. A new command starts with the servers of the one before it. Click a line to
+open it again and change it, or remove it with ×. Then start them all together. There can be up to 5, with any number of servers in each.
 
-- **Servers at the same time** counts for all groups together.
-- A server in more than one group gets them one after the other, in the order of the list.
-- With **Try each command on one server first**, one server of each group runs its command. KobriSH then shows which command goes to how
+- **One by one**, or the number of **Servers at the same time**, counts for all of them together.
+- A server that is chosen more than once gets them one after the other, in the order of the list.
+- With **Try each command on one server first**, each command runs on one of its servers. KobriSH then shows which command goes to how
   many servers, and asks before it goes on.
-- Each group has its own results, with **Stop** and **Try again**. If its first 10 servers all fail, only that group waits for you.
-- Groups aren't saved when KobriSH closes.
+- Each has its own results, with **Stop** and **Try again**. If its first 10 servers all fail, only that one waits for you.
+- They aren't saved when KobriSH closes.
 
-![Two groups, each with its own files and servers](guide/en-15d-groups.png)
+![Two uploads, each with its own files and servers](guide/en-15d-groups.png)
 
 ## 9. Settings
 
@@ -548,6 +591,7 @@ On a phone, **KobriSH Pro** unlocks these; the rest is free:
 | [Saved folders](#moving-through-folders) | No | Yes |
 | Saved servers | 7 | Any number |
 | Servers connected at the same time | 5 | Any number |
+| [Servers behind a gateway](#through-another-server) | 1 | Any number |
 | [Servers from a CSV file](#many-servers-from-a-file) | No | Yes |
 | [Uploading to several servers at once](#8-transfers) | One server at a time | Yes |
 | [Commands](#commands-on-many-servers) | No | Yes |
@@ -649,6 +693,9 @@ On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
 | Server address not found | Check the spelling of the host. Enter only the name or IP, no `user@` or `:port`. |
 | Connection refused / The connection timed out | Check the port, and that the server is on and SSH is running. |
 | The network or the server can't be reached | Check your internet connection or VPN. |
+| “…” doesn't let connections to other servers through | On the gateway, `AllowTcpForwarding` is off in `sshd_config`. Its administrator can turn it on. |
+| This device can't reach the gateway “…” by itself | Check the VPN or network of this device. If another gateway reaches it, choose that one under **Connect through…** in the gateway's **⋮** menu. |
+| “…” couldn't reach this server | The gateway is fine, but the address or port isn't reachable from there. Enter the address as that server knows it. |
 | This key is protected by a passphrase | Import the key again and enter its passphrase. |
 | That port is already in use | Another program, or another KobriSH window, uses that tunnel port. Choose another one. |
 | Host key changed! | See [The first connection](#the-first-connection). |
