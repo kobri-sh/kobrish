@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/widget"
 
@@ -31,12 +32,12 @@ type severalGroup struct {
 	reading  bool
 	filesBtn widget.Clickable
 
-	card, edit, del widget.Clickable // in the list of groups
+	card, del widget.Clickable // once there are several
 }
 
 func newWork(send bool, hosts []store.Host) *severalGroup {
 	g := &severalGroup{pick: newHostPicker(hosts)}
-	g.pick.proOnly = send
+	g.pick.send = send
 	g.cmd = newField(i18n.T("many.cmd"), true)
 	g.cmd.LTR, g.cmd.Mono, g.cmd.Hint = true, true, "systemctl is-active nginx"
 	g.dir = newField(i18n.T("many.dir"), true)
@@ -51,8 +52,12 @@ func (g *severalGroup) clear() {
 	g.reading = false
 }
 
-func (g *severalGroup) empty() bool {
-	return len(g.files) == 0 && !g.reading && g.cmd.Text() == "" && g.dir.Text() == "" && len(g.pick.sel) == 0
+// empty: a new command starts with the servers of the one before it.
+func (g *severalGroup) empty(send bool) bool {
+	if !send {
+		return g.cmd.Text() == ""
+	}
+	return len(g.files) == 0 && !g.reading && g.dir.Text() == "" && len(g.pick.sel) == 0
 }
 
 // missing is what has to be chosen before the group can start, "" for nothing.
@@ -216,39 +221,88 @@ func (sc *severalScreen) groupsSum(u *UI) *groupsView {
 	return v
 }
 
-// addGroup opens the page of a new one.
-func (sc *severalScreen) addGroup(u *UI) {
+// addGroup opens a new one on the page, which folds the others.
+func (sc *severalScreen) addGroup(u *UI) bool {
 	if len(sc.groups) >= maxGroups || !u.severalAllowed() {
-		return
+		return false
 	}
-	sc.severalGroup = newWork(sc.send, nil)
-	sc.groups = append(sc.groups, sc.severalGroup)
-	sc.openGroup(sc.severalGroup)
+	var hosts []store.Host
+	if !sc.send { // other commands are mostly for the same servers
+		last := sc.groups[len(sc.groups)-1].pick
+		last.update(u)
+		hosts = last.picked
+	}
+	g := newWork(sc.send, hosts)
+	sc.groups = append(sc.groups, g)
+	sc.openGroup(g)
+	return true
+}
+
+// addClicked opens a new one, ready to be typed.
+func (sc *severalScreen) addClicked(gtx C, u *UI) bool {
+	if !sc.addBtn.Clicked(gtx) || !sc.addGroup(u) {
+		return false
+	}
+	if !sc.send && !u.mobile() {
+		gtx.Execute(key.FocusCmd{Tag: &sc.cmd.Editor})
+	}
+	return true
 }
 
 func (sc *severalScreen) openGroup(g *severalGroup) {
-	sc.severalGroup, sc.editing, sc.list = g, true, widget.List{}
-	g.cmd.Err = ""
+	sc.severalGroup, sc.shut = g, false
+	// What is folded above it takes little room, so all of it is seen again.
+	at := max(0, slices.Index(sc.groups, g)-2)
+	if sc.send {
+		at++ // the tabs
+	}
+	if sc.run != nil {
+		at += 2 // the way to the last results
+	}
+	sc.list.Position = layout.Position{BeforeEnd: true, First: at}
+	if at <= 1 {
+		sc.list.Position.First = 0
+	}
 }
 
 func (sc *severalScreen) removeGroup(g *severalGroup) {
 	g.clear()
 	sc.groups = slices.DeleteFunc(sc.groups, func(x *severalGroup) bool { return x == g })
-	sc.severalGroup, sc.editing = sc.groups[0], false
+	if g == sc.severalGroup {
+		sc.severalGroup, sc.shut = sc.groups[0], len(sc.groups) > 1
+	}
 	sc.sum = groupsView{}
 }
 
-// leaveGroup goes from the page of one group back to all of them. One where
-// nothing was chosen is gone.
-func (sc *severalScreen) leaveGroup() bool {
-	if !sc.open || !sc.editing || sc.run != nil {
-		return false
+// leaveResults goes from the results back to what was chosen.
+func (sc *severalScreen) leaveResults() bool {
+	if sc.open && sc.run != nil && sc.run.ended && !sc.aside {
+		sc.aside, sc.list = true, widget.List{}
+		return true
 	}
-	sc.editing, sc.list = false, widget.List{}
-	if len(sc.groups) > 1 && sc.severalGroup.empty() {
-		sc.removeGroup(sc.severalGroup)
+	return false
+}
+
+// dropEmpty forgets those of several where nothing was chosen yet.
+func (sc *severalScreen) dropEmpty() {
+	for _, g := range slices.Clone(sc.groups) {
+		if len(sc.groups) > 1 && g.empty(sc.send) {
+			sc.removeGroup(g)
+		}
 	}
-	return true
+}
+
+// clearAll empties the page: what was chosen, and how it ended. Nothing on a
+// server or in the history changes.
+func (sc *severalScreen) clearAll(u *UI) {
+	if sc.busy() {
+		return
+	}
+	for _, g := range sc.groups {
+		g.clear()
+	}
+	sc.groups = nil
+	sc.reset(u, sc.send, nil)
 }
 
 // severalNow is the page about several servers that the user sees, or nil.
@@ -268,40 +322,8 @@ func numberBadge(gtx C, th *Theme, n int) D {
 	})
 }
 
-func (g *severalGroup) lines(gtx C, u *UI, send bool) D {
-	th := u.th
-	title, dir := g.cmd.Text(), ""
-	if send {
-		title, dir = filesTitle(g.files), i18n.Keep(g.dir.Text())
-		if g.dir.Text() == "" {
-			dir = i18n.Keep("~")
-		}
-	}
-	return th.Col(gtx,
-		rigid(func(gtx C) D {
-			if title == "" {
-				return D{}
-			}
-			return th.Name(gtx, 15, title, th.P.Text, true)
-		}),
-		rigid(func(gtx C) D {
-			if dir == "" {
-				return D{}
-			}
-			return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D { return th.Name(gtx, 13, dir, th.P.TextSec, false) })
-		}),
-		rigid(func(gtx C) D {
-			return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
-				if s := g.lacks(send); s != "" {
-					return th.Wrap(gtx, 13, s, th.P.Danger)
-				}
-				return th.Row(gtx, layout.Middle, rigid(func(gtx C) D { return drawIcon(gtx, icServer, 17, th.P.TextSec) }), spacerW(6),
-					flexed(1, func(gtx C) D { return th.Name(gtx, 13, g.where(u), th.P.TextSec, false) }))
-			})
-		}))
-}
-
-// overview is the page with all groups, once there is more than one.
+// overview is the page with all groups, once there is more than one. One at a
+// time is open, to be changed; the others are a line each.
 func (sc *severalScreen) overview(gtx C, u *UI) D {
 	th := u.th
 	for {
@@ -310,17 +332,32 @@ func (sc *severalScreen) overview(gtx C, u *UI) D {
 		}
 	}
 	for _, g := range slices.Clone(sc.groups) {
-		if g.del.Clicked(gtx) {
+		// The button lies on the row that folds, which gets its clicks too.
+		if del, card := g.del.Clicked(gtx), g.card.Clicked(gtx); del {
 			sc.removeGroup(g)
-		} else if g.card.Clicked(gtx) || g.edit.Clicked(gtx) {
+		} else if card && !sc.shut && g == sc.severalGroup {
+			sc.shut = true
+		} else if card {
 			sc.openGroup(g)
 		}
 	}
-	if sc.addBtn.Clicked(gtx) {
-		sc.addGroup(u)
-	}
-	if sc.editing || len(sc.groups) == 1 {
+	sc.addClicked(gtx, u)
+	if len(sc.groups) == 1 {
 		return sc.form(gtx, u)
+	}
+	for _, f := range []*Field{sc.cmd, sc.dir} {
+		for {
+			if _, ok := f.Editor.Update(gtx); !ok {
+				break
+			}
+		}
+	}
+	if sc.filesBtn.Clicked(gtx) {
+		sc.pickFiles(u)
+	}
+	var list []layout.Widget
+	if !sc.shut {
+		list = sc.pick.items(gtx, u)
 	}
 	if sc.takenBtn.Clicked(gtx) {
 		sc.takenMenu(u)
@@ -338,7 +375,7 @@ func (sc *severalScreen) overview(gtx C, u *UI) D {
 			jobs = append(jobs, severalJob{g, g.pick.picked})
 		}
 		sc.beginJobs(u, jobs)
-		if sc.run != nil {
+		if sc.run != nil && !sc.aside {
 			return sc.results(gtx, u)
 		}
 	}
@@ -348,30 +385,17 @@ func (sc *severalScreen) overview(gtx C, u *UI) D {
 		title = i18n.T("nav.transfers")
 		items = append(items, u.xferScr.tabs(u))
 	}
+	items = append(items, sc.last(u)...)
 	for i, g := range sc.groups {
-		items = append(items, func(gtx C) D {
-			return pressable(gtx, th, &g.card, 16, func(gtx C) D {
-				return card(gtx, th, func(gtx C) D {
-					return th.Inset(12, 6, 12, 12).Layout(gtx, func(gtx C) D {
-						return th.Row(gtx, layout.Middle,
-							rigid(func(gtx C) D { return numberBadge(gtx, th, i+1) }), spacerW(12),
-							flexed(1, func(gtx C) D { return Fill(gtx, func(gtx C) D { return g.lines(gtx, u, sc.send) }) }),
-							rigid(func(gtx C) D { return tipButton(gtx, th, &g.edit, icEdit, 20, 40, th.P.TextSec, i18n.T("action.edit")) }),
-							rigid(func(gtx C) D {
-								return tipButton(gtx, th, &g.del, icClose, 20, 40, th.P.TextSec, i18n.T("many.group.remove"))
-							}),
-						)
-					})
-				})
-			})
-		})
+		open := !sc.shut && g == sc.severalGroup
+		items = append(items, func(gtx C) D { return sc.groupCard(gtx, u, i, g, open) })
+		if open {
+			for _, w := range list {
+				items = append(items, func(gtx C) D { return th.Inset(0, 0, 0, 16).Layout(gtx, w) })
+			}
+		}
 	}
-	if len(sc.groups) < maxGroups {
-		items = append(items, func(gtx C) D {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return button(gtx, th, &sc.addBtn, btnTonal, icAdd, i18n.T("many.group.add"))
-		})
-	} else {
+	if len(sc.groups) >= maxGroups {
 		items = append(items, func(gtx C) D { return th.Wrap(gtx, 13, i18n.F("many.group.most", maxGroups), th.P.TextMuted) })
 	}
 	if sum.twice != "" {
@@ -390,15 +414,22 @@ func (sc *severalScreen) overview(gtx C, u *UI) D {
 			})
 		})
 	return u.actionPage(gtx, &sc.bar, &sc.list, title, "", items, func(gtx C) D {
-		switch {
-		case lacks != "":
-			return layout.UniformInset(10).Layout(gtx, func(gtx C) D { return th.Text(gtx, 14, lacks, th.P.TextSec, false) })
-		case sc.send:
-			return button(gtx, th, &sc.goBtn, btnFilled, icUpload, i18n.Plural("many.send.go", sum.all))
-		case sc.first.Value && sum.try > 0:
-			return button(gtx, th, &sc.goBtn, btnFilled, icTerminal, i18n.Plural("many.group.try", sum.try))
+		start := func(gtx C) D {
+			switch {
+			case lacks != "":
+				return layout.UniformInset(10).Layout(gtx, func(gtx C) D { return th.Wrap(gtx, 14, lacks, th.P.TextSec) })
+			case sc.send:
+				return button(gtx, th, &sc.goBtn, btnFilled, icUpload, i18n.Plural("many.send.go", sum.all))
+			case sc.first.Value && sum.try > 0:
+				return button(gtx, th, &sc.goBtn, btnFilled, icTerminal, i18n.Plural("many.group.try", sum.try))
+			}
+			return button(gtx, th, &sc.goBtn, btnFilled, icTerminal, i18n.Plural("many.run.go", sum.all))
 		}
-		return button(gtx, th, &sc.goBtn, btnFilled, icTerminal, i18n.Plural("many.run.go", sum.all))
+		if len(sc.groups) >= maxGroups {
+			return start(gtx)
+		}
+		return th.Row(gtx, layout.Middle,
+			rigid(func(gtx C) D { return button(gtx, th, &sc.addBtn, btnText, icAdd, sc.addLabel(u)) }), spacerW(6), rigid(start))
 	})
 }
 
@@ -414,7 +445,7 @@ func (sc *severalScreen) askGroups(u *UI, parts []*fleetPart, rest bool, then fu
 		title = i18n.Plural("many.group.askrest", n)
 	}
 	msg := ""
-	if min(u.atOnce(), n) > manyAtOnce {
+	if min(u.atOnce(sc.send), n) > manyAtOnce {
 		msg = i18n.T("many.all.run.msg")
 	}
 	u.confirm(title, msg, i18n.T("many.st.go"), false, then)
@@ -447,13 +478,13 @@ func (sc *severalScreen) askGroups(u *UI, parts []*fleetPart, rest bool, then fu
 // partHead is above the results of a group.
 func (sc *severalScreen) partHead(gtx C, u *UI, i int, p *fleetPart) D {
 	th, n := u.th, p.view.n
-	left := n.running + n.waiting
-	return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+	left, open := n.running+n.waiting, sc.partShown(p)
+	head := func(gtx C) D {
 		return th.Row(gtx, layout.Middle,
 			rigid(func(gtx C) D { return numberBadge(gtx, th, i+1) }), spacerW(10),
 			flexed(1, func(gtx C) D {
 				return Fill(gtx, func(gtx C) D {
-					s := i18n.F("many.ofn", n.done+n.failed+n.stopped, len(p.rows))
+					s := n.String()
 					if sc.send {
 						s = i18n.Dots(s, i18n.Keep(p.folder()))
 					}
@@ -468,13 +499,114 @@ func (sc *severalScreen) partHead(gtx C, u *UI, i int, p *fleetPart) D {
 						return th.Text(gtx, 13, i18n.T("many.stopping"), th.P.TextSec, false)
 					}
 					return button(gtx, th, &p.stop, btnText, icClose, i18n.T("many.stop"))
-				case n.failed+n.stopped > 0:
+				case n.failed+n.stopped > 0 && !p.gone:
 					if sc.stopAsked && !sc.run.ended || sc.run.lookAll.Load() > 0 {
 						return D{}
 					}
 					return button(gtx, th, &p.retry, btnText, icRefresh, i18n.T("many.group.retry"))
 				}
+				if n.failed+n.stopped > 0 {
+					return drawIcon(gtx, icError, 22, th.P.Danger)
+				}
 				return drawIcon(gtx, icCheckCirc, 22, th.P.Success)
+			}),
+			rigid(func(gtx C) D { return foldArrow(gtx, th, open) }))
+	}
+	return pressable(gtx, th, &p.fold.click, 16, func(gtx C) D {
+		return card(gtx, th, func(gtx C) D { return th.Inset(12, 8, 12, 12).Layout(gtx, head) })
+	})
+}
+
+func (sc *severalScreen) addLabel(u *UI) string {
+	switch {
+	case sc.send:
+		return i18n.T("many.add.files")
+	case u.class == compact: // beside the main button
+		return i18n.T("many.add.cmd.short")
+	}
+	return i18n.T("many.add.cmd")
+}
+
+// partsLabel is how many commands or uploads there are.
+func (sc *severalScreen) partsLabel(n int) string {
+	if sc.send {
+		return i18n.Plural("many.ups", n)
+	}
+	return i18n.Plural("many.cmds", n)
+}
+
+// groupCard is a line about a group, with what can be changed below it when open.
+func (sc *severalScreen) groupCard(gtx C, u *UI, i int, g *severalGroup, open bool) D {
+	th := u.th
+	title, sub, col := g.cmd.Text(), "", th.P.TextSec
+	if sc.send {
+		title = filesTitle(g.files)
+	}
+	if lacks := g.lacks(sc.send); lacks != "" && !open {
+		sub, col = lacks, th.P.Danger
+	} else if lacks == "" {
+		sub = g.where(u)
+		if sc.send {
+			dir := g.dir.Text()
+			if dir == "" {
+				dir = "~"
+			}
+			sub = i18n.Dots(sub, i18n.Keep(dir))
+		}
+	}
+	if title == "" {
+		title = i18n.T("many.new.cmd")
+		if sc.send {
+			title = i18n.T("many.new.files")
+		}
+	}
+	head := func(gtx C) D {
+		return th.Inset(10, 6, 10, 12).Layout(gtx, func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				rigid(func(gtx C) D { return numberBadge(gtx, th, i+1) }), spacerW(12),
+				flexed(1, func(gtx C) D {
+					return Fill(gtx, func(gtx C) D {
+						return th.Col(gtx, rigid(func(gtx C) D { return th.Name(gtx, 15, title, th.P.Text, true) }),
+							rigid(func(gtx C) D {
+								if sub == "" {
+									return D{}
+								}
+								return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return th.Name(gtx, 13, sub, col, false) })
+							}))
+					})
+				}),
+				rigid(func(gtx C) D {
+					return tipButton(gtx, th, &g.del, icClose, 20, 40, th.P.TextSec, i18n.T("many.group.remove"))
+				}),
+				rigid(func(gtx C) D { return foldArrow(gtx, th, open) }))
+		})
+	}
+	return card(gtx, th, func(gtx C) D {
+		ch := []layout.FlexChild{rigid(func(gtx C) D { return pressable(gtx, th, &g.card, 16, head) })}
+		if open {
+			ch = append(ch, rigid(func(gtx C) D {
+				return th.Inset(2, 14, 14, 14).Layout(gtx, func(gtx C) D {
+					if !sc.send {
+						g.cmd.Label = i18n.T("many.cmd")
+						return th.Col(gtx, rigid(func(gtx C) D { return g.cmd.Layout(gtx, th) }), rigid(func(gtx C) D {
+							return importantNote(gtx, th, g.pick.picked)
+						}))
+					}
+					return u.sideBySide(gtx, func(gtx C) D {
+						label := i18n.T("many.pick")
+						if g.reading {
+							label = i18n.T("many.reading")
+						} else if len(g.files) > 0 {
+							label = filesLabel(g.files)
+						}
+						return choiceRow(gtx, th, &g.filesBtn, icAttach, i18n.T("many.files"), label)
+					}, func(gtx C) D {
+						g.dir.Label = i18n.T("many.dir")
+						return g.dir.Layout(gtx, th)
+					})
+				})
 			}))
+		}
+		return th.Col(gtx, ch...)
 	})
 }

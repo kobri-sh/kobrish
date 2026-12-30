@@ -34,6 +34,7 @@ var (
 	icSearch         = mustIcon(icons.ActionSearch)
 	icSettings       = mustIcon(icons.ActionSettings)
 	icKey            = mustIcon(icons.CommunicationVPNKey)
+	icVia            = mustIcon(icons.HardwareDeviceHub)
 	icSwap           = mustIcon(icons.ActionSwapHoriz)
 	icStar           = mustIcon(icons.ToggleStar)
 	icStarBorder     = mustIcon(icons.ToggleStarBorder)
@@ -87,6 +88,8 @@ var (
 	icNewFolder      = mustIcon(icons.FileCreateNewFolder)
 	icCheck          = mustIcon(icons.NavigationCheck)
 	icPower          = mustIcon(icons.ActionPowerSettingsNew)
+	icLarger         = mustIcon(icons.ActionZoomIn)
+	icSmaller        = mustIcon(icons.ActionZoomOut)
 	icStorage        = mustIcon(icons.DeviceStorage)
 	icSort           = rtlMirror{mustIcon(icons.ContentSort)}
 	icMinimize       = mustIcon(icons.ContentRemove)

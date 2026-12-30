@@ -227,7 +227,7 @@ func TestSwitcher(t *testing.T) {
 	u.openSwitcher(swAll)
 	sw = p.switcher()
 	for _, r := range sw.build(u, nil, &n) {
-		if r.can {
+		if r.can && !strings.HasPrefix(r.cat, "@") {
 			t.Error("a category without Pro")
 		}
 	}

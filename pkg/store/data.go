@@ -43,6 +43,13 @@ type Host struct {
 	LastUsed time.Time `json:"last_used,omitempty"`
 	// Critical asks more before what can't be undone (ui/critical.go).
 	Critical bool `json:"critical,omitempty"`
+	// Order is the place the user gave it within its category, among the pinned
+	// servers or the others; 0 = none, after those that have one, by name.
+	Order int `json:"order,omitempty"`
+	// Net is the Network.ID of the network it is in; "" = reached directly.
+	Net string `json:"network,omitempty"`
+	// Via was the server in between in test builds before networks (upgradeVia).
+	Via string `json:"via_host,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }
@@ -172,15 +179,33 @@ type Settings struct {
 	// "N items" for remote folders: "" = always, "wifi" = not on metered
 	// networks (phones), "off" = never.
 	FolderCounts string `json:"folder_counts,omitempty"`
-	// Categories folded on this device, by ID; NoCategory for the servers
-	// without one.
+	// Not used any more: up to Beta-6 the categories folded on the home page. Kept
+	// for older builds that open this file.
 	FoldedCats []string `json:"folded_cats,omitempty"`
+	// Categories (by ID or NoCategory) that the user folded (true) or unfolded on
+	// this device, for each page. Those left alone are folded.
+	HomeFolds    map[string]bool `json:"home_folds,omitempty"`
+	UploadFolds  map[string]bool `json:"upload_folds,omitempty"`
+	CommandFolds map[string]bool `json:"command_folds,omitempty"`
+	GatewayFolds map[string]bool `json:"gateway_folds,omitempty"`
+	SwitchFolds  map[string]bool `json:"switch_folds,omitempty"` // in the search and in the lists to choose from
+	// Results of uploads and commands on several servers start unfolded, and so
+	// does the list of transfers below the files. On this device.
+	UploadOpen  bool `json:"upload_open,omitempty"`
+	CommandOpen bool `json:"command_open,omitempty"`
+	QueueOpen   bool `json:"queue_open,omitempty"`
+	// Networks that are unfolded on the Gateways page of this device, by ID.
+	OpenNetworks []string `json:"open_networks,omitempty"`
 	// Servers whose saved folders are listed on this device's home page, by ID.
 	OpenFolders []string `json:"open_folders,omitempty"`
 	// Don't go back to the servers that were open when the app was closed.
 	StartFresh bool `json:"start_fresh,omitempty"`
-	// On how many servers an upload or a command to several works at once; 0 = default.
-	AtOnce int `json:"servers_at_once,omitempty"`
+	// Work on several servers, for uploads and for commands: one server after the
+	// other unless Together, and then on how many at the same time (0 = default).
+	UploadTogether  bool `json:"upload_together,omitempty"`
+	UploadAtOnce    int  `json:"upload_at_once,omitempty"`
+	CommandTogether bool `json:"command_together,omitempty"`
+	CommandAtOnce   int  `json:"command_at_once,omitempty"`
 
 	extra string // JSON fields from newer builds, kept on save (compat.go)
 }
@@ -195,6 +220,7 @@ type Data struct {
 	Transfers  []TransferRecord `json:"transfers"`
 	KnownHosts []KnownHost      `json:"known_hosts"`
 	Categories []Category       `json:"categories,omitempty"`
+	Networks   []Network        `json:"networks,omitempty"`
 	Settings   Settings         `json:"settings"`
 	// Sync between devices (sync.go): nil when it isn't set up.
 	Sync *SyncConfig `json:"sync,omitempty"`
@@ -274,6 +300,7 @@ func (d *Data) normalize() {
 	if d.Sync != nil && d.Sync.Device == "" {
 		d.Sync.Device = NewID()
 	}
+	d.upgradeVia()
 	for d.Schema < SchemaVersion {
 		upgrades[d.Schema](d)
 		d.Schema++
@@ -334,6 +361,12 @@ func (d *Data) DeleteHost(id string) {
 	d.Hosts = filter(d.Hosts, func(h Host) bool { return h.ID != id })
 	d.Tunnels = filter(d.Tunnels, func(t Tunnel) bool { return t.HostID != id })
 	d.Bookmarks = filter(d.Bookmarks, func(b Bookmark) bool { return b.HostID != id })
+	if d.IsGate(id) { // a network without a gateway stays: directly could be another machine
+		d.Networks = slices.Clone(d.Networks)
+		for i := range d.Networks {
+			d.Networks[i].Gates = filter(d.Networks[i].Gates, func(g string) bool { return g != id })
+		}
+	}
 }
 
 // TouchHost marks a host as used now.

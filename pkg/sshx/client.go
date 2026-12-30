@@ -41,6 +41,9 @@ type KnownHosts interface {
 	Lookup(host string) (keyType, keyB64 string, ok bool)
 	// Pin stores the key for host.
 	Pin(host, keyType, keyB64, fingerprint string)
+	// Elsewhere reports whether this key is pinned for the same address in another
+	// network, or without one: then it is the same machine.
+	Elsewhere(hostPort, keyB64 string) bool
 }
 
 // Config describes how to reach and authenticate to a server.
@@ -74,6 +77,13 @@ type Config struct {
 	// Requests is how much of a file is under way at the same time over SFTP, in
 	// packets of 32 KB (64 if 0). Many connections at once need less of it each.
 	Requests int
+
+	// Via, when set, is the way to a server that isn't always reached directly
+	// (route.go).
+	Via      *Route
+	ViaQuiet bool // don't ask for the gate's password again
+
+	keySeen func() // the server's key was accepted
 }
 
 // IdleKeepAlive is the keepalive interval while Config.Idle reports true.
@@ -90,6 +100,14 @@ func (c Config) HostPort() string {
 	return net.JoinHostPort(c.Addr, strconv.Itoa(port))
 }
 
+// KnownAs is the name the server's key is kept under.
+func (c Config) KnownAs() string {
+	if c.Via != nil {
+		return c.HostPort() + " via " + c.Via.ID
+	}
+	return c.HostPort()
+}
+
 // ErrHostKeyRejected is returned when the user refuses the server key.
 var ErrHostKeyRejected = errors.New("host key rejected")
 
@@ -97,6 +115,7 @@ var ErrHostKeyRejected = errors.New("host key rejected")
 type Conn struct {
 	Client *ssh.Client
 	cfg    Config
+	gated  *gatedConn // set if it goes through a gate
 
 	latency atomic.Int64 // nanoseconds
 	authBy  string
@@ -156,6 +175,25 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 15 * time.Second
 	}
+	if cfg.Signer == nil && !cfg.UseAgent && cfg.Password == "" && cfg.AskPassword == nil {
+		return nil, ErrNoLogin
+	}
+	if cfg.Via != nil {
+		return cfg.Via.dial(ctx, cfg)
+	}
+	// No TCP keepalive: the SSH keepalive already detects dead connections, and
+	// Go's default (a probe every 15 s of silence) would wake a phone's radio far
+	// more often than needed.
+	d := net.Dialer{Timeout: cfg.Timeout, KeepAlive: -1}
+	raw, err := d.DialContext(ctx, "tcp", cfg.HostPort())
+	if err != nil {
+		return nil, err
+	}
+	return dialOver(ctx, cfg, raw)
+}
+
+// dialOver authenticates over raw, which it closes if that fails.
+func dialOver(ctx context.Context, cfg Config, raw net.Conn) (*Conn, error) {
 	var authMethods []ssh.AuthMethod
 	authBy := ""
 	if cfg.Signer != nil {
@@ -235,6 +273,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		}
 	}
 	if len(authMethods) == 0 {
+		raw.Close()
 		return nil, ErrNoLogin
 	}
 
@@ -249,34 +288,28 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	sc := &ssh.ClientConfig{
 		User:            cfg.User,
 		Auth:            authMethods,
-		HostKeyCallback: hostKeyCallback(cfg, hostPort),
+		HostKeyCallback: hostKeyCallback(cfg, cfg.KnownAs()),
 		Timeout:         cfg.Timeout,
 		// Our copy of the library puts post-quantum key exchanges and host
 		// keys first by itself.
 		Config: ssh.Config{Ciphers: ciphers},
 	}
 	if cfg.KnownHosts != nil {
-		if t, _, ok := cfg.KnownHosts.Lookup(hostPort); ok {
+		if t, _, ok := cfg.KnownHosts.Lookup(cfg.KnownAs()); ok {
 			// Ask for the pinned algorithm so the server presents the same key.
 			sc.HostKeyAlgorithms = algorithmsFor(t)
 		}
 	}
 
-	// No TCP keepalive: the SSH keepalive below already detects dead
-	// connections, and Go's default (a probe every 15 s of silence) would
-	// wake a phone's radio far more often than needed.
-	d := net.Dialer{Timeout: cfg.Timeout, KeepAlive: -1}
-	raw, err := d.DialContext(ctx, "tcp", hostPort)
-	if err != nil {
-		return nil, err
-	}
 	if cfg.Patient {
 		persist(raw)
 	}
 	// Abort the handshake if ctx is cancelled.
-	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	hctx, abort := context.WithCancel(ctx)
+	defer abort()
+	stop := context.AfterFunc(hctx, func() { raw.Close() })
 	var late atomic.Bool
-	watch := time.AfterFunc(handshakeTimeout, func() { late.Store(true); raw.Close() })
+	watch := time.AfterFunc(handshakeTimeout, func() { late.Store(true); abort() })
 	var mu sync.Mutex
 	over := false
 	asking = func(on bool) {
@@ -288,7 +321,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		}
 	}
 	start := time.Now()
-	cc, chans, reqs, err := ssh.NewClientConn(raw, hostPort, sc)
+	cc, chans, reqs, err := handshake(hctx, raw, hostPort, sc)
 	stop()
 	mu.Lock()
 	over = true
@@ -304,8 +337,9 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		}
 		return nil, err
 	}
-	cfg.AskPassword = nil // it holds on to who asked
+	cfg.AskPassword, cfg.keySeen = nil, nil // they hold on to who asked
 	c := &Conn{Client: ssh.NewClient(cc, chans, reqs), cfg: cfg, done: make(chan struct{}), authBy: authBy}
+	c.gated, _ = raw.(*gatedConn)
 	c.latency.Store(int64(time.Since(start) / 4)) // rough until first keepalive
 	go func() {
 		err := c.Client.Wait()
@@ -315,6 +349,36 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	// then schedules the regular keepalives (kahub.go).
 	go c.beat()
 	return c, nil
+}
+
+// handshake is ssh.NewClientConn, given up when ctx ends. Closing a TCP connection
+// ends it at once; inside a gate's only the other side's answer does.
+func handshake(ctx context.Context, raw net.Conn, addr string, sc *ssh.ClientConfig) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+	if _, ok := raw.(*gatedConn); !ok {
+		return ssh.NewClientConn(raw, addr, sc)
+	}
+	type result struct {
+		c     ssh.Conn
+		chans <-chan ssh.NewChannel
+		reqs  <-chan *ssh.Request
+		err   error
+	}
+	got := make(chan result, 1)
+	go func() {
+		c, chans, reqs, err := ssh.NewClientConn(raw, addr, sc)
+		got <- result{c, chans, reqs, err}
+	}()
+	select {
+	case r := <-got:
+		return r.c, r.chans, r.reqs, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-got; r.err == nil {
+				r.c.Close()
+			}
+		}()
+		return nil, nil, nil, ctx.Err()
+	}
 }
 
 // ciphers are the ones the library uses by default, 256-bit keys first: half
@@ -343,7 +407,12 @@ func algorithmsFor(keyType string) []string {
 }
 
 func hostKeyCallback(cfg Config, hostPort string) ssh.HostKeyCallback {
-	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+	return func(_ string, _ net.Addr, key ssh.PublicKey) (err error) {
+		defer func() {
+			if err == nil && cfg.keySeen != nil {
+				cfg.keySeen()
+			}
+		}()
 		fp := ssh.FingerprintSHA256(key)
 		b64 := base64.StdEncoding.EncodeToString(key.Marshal())
 		req := HostKeyRequest{Host: hostPort, KeyType: key.Type(), Key: b64, Fingerprint: fp}
@@ -358,6 +427,9 @@ func hostKeyCallback(cfg Config, hostPort string) ssh.HostKeyCallback {
 						req.OldFingerprint = ssh.FingerprintSHA256(old)
 					}
 				}
+			} else if cfg.KnownHosts.Elsewhere(cfg.HostPort(), b64) {
+				cfg.KnownHosts.Pin(hostPort, key.Type(), b64, fp)
+				return nil
 			}
 		}
 		if cfg.ConfirmHostKey == nil || !cfg.ConfirmHostKey(req) {
@@ -427,6 +499,14 @@ func (c *Conn) AuthMethod() string { return c.authBy }
 
 // Config returns the dial configuration.
 func (c *Conn) Config() Config { return c.cfg }
+
+// Gate is the gate the connection goes through, nil without one.
+func (c *Conn) Gate() *Gate {
+	if c.gated == nil {
+		return nil
+	}
+	return c.gated.g
+}
 
 // Done is closed when the connection ends.
 func (c *Conn) Done() <-chan struct{} { return c.done }

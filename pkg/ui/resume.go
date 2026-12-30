@@ -127,9 +127,10 @@ func (u *UI) resumeOpen() {
 		most = min(most, freeConns)
 	}
 	var front *Session
+	via := false // one is behind a gateway
 	for _, o := range was.Servers {
 		h, ok := u.data.Host(o.Host)
-		if !ok || len(u.sessions) >= most {
+		if !ok || len(u.sessions) >= most || h.Net != "" && via && !u.proFeatures() {
 			continue
 		}
 		o.Terms = slices.Clone(o.Terms)
@@ -137,7 +138,17 @@ func (u *UI) resumeOpen() {
 		s := &Session{u: u, ID: u.nextSID, Host: h, State: sClosed, panes: minLocal, pinned: o.Pinned, want: &o}
 		// One that has to ask for its password waits until it is shown, rather
 		// than greet the user with a row of questions.
-		s.later = h.Password == "" && h.Auth != store.AuthKey && h.Auth != store.AuthAgent
+		asks := func(h store.Host) bool {
+			return h.Password == "" && h.Auth != store.AuthKey && h.Auth != store.AuthAgent
+		}
+		s.later = asks(h)
+		if h.Net != "" {
+			via = true
+			if n, _ := u.data.Network(h.Net); len(n.Gates) > 0 {
+				gate, ok := u.data.Host(n.Gates[0])
+				s.later = s.later || ok && asks(gate)
+			}
+		}
 		u.sessions = append(u.sessions, s)
 		if h.ID == was.Front {
 			front = s

@@ -24,7 +24,7 @@ import (
 // else makes one of its own that is closed right after.
 
 const (
-	defAtOnce = 5
+	defAtOnce = 2    // offered once "Concurrent" is chosen
 	maxAtOnce = 9999 // four digits: the user types the number, also for all servers together
 	// manyAtOnce is from where on so many together are asked about first.
 	manyAtOnce = 50
@@ -35,17 +35,53 @@ const (
 	sendPackets = 1024
 )
 
-// atOnce is how many servers work at the same time.
-func (u *UI) atOnce() int {
-	if n := u.data.Settings.AtOnce; n > 0 {
+// Uploads (send) and commands each keep how they work: one server after the
+// other, as it starts, or as many at the same time as the user typed.
+
+func (u *UI) concurrent(send bool) bool {
+	if send {
+		return u.data.Settings.UploadTogether
+	}
+	return u.data.Settings.CommandTogether
+}
+
+func (u *UI) setConcurrent(send, on bool) {
+	if send {
+		u.data.Settings.UploadTogether = on
+	} else {
+		u.data.Settings.CommandTogether = on
+	}
+	u.save()
+}
+
+// manyNumber is the number typed last for working at the same time.
+func (u *UI) manyNumber(send bool) int {
+	n := u.data.Settings.CommandAtOnce
+	if send {
+		n = u.data.Settings.UploadAtOnce
+	}
+	if n > 0 {
 		return min(n, maxAtOnce)
 	}
 	return defAtOnce
 }
 
-func (u *UI) setAtOnce(n int) {
-	u.data.Settings.AtOnce = max(1, min(n, maxAtOnce))
+func (u *UI) setAtOnce(send bool, n int) {
+	n = max(1, min(n, maxAtOnce))
+	if send {
+		u.data.Settings.UploadAtOnce = n
+	} else {
+		u.data.Settings.CommandAtOnce = n
+	}
 	u.save()
+}
+
+// atOnce is how many servers work at the same time.
+func (u *UI) atOnce(send bool) int {
+	if !u.concurrent(send) {
+		return 1
+	}
+	return u.manyNumber(send)
 }
 
 type fleetState int
@@ -72,6 +108,7 @@ type fleetRow struct {
 
 	click, copyBtn widget.Clickable
 	open           bool // all of the output is shown
+	fold           folding
 
 	mu    sync.Mutex
 	state fleetState
@@ -119,6 +156,8 @@ type fleetPart struct {
 	// Of the page with the results.
 	view        resultView
 	stop, retry widget.Clickable
+	fold        folding
+	gone        bool // the copies of its files, so it can't be tried again
 	stopAsked   bool
 
 	// Under the fleet's mu.
@@ -142,6 +181,7 @@ func (p *fleetPart) title() string {
 
 type fleet struct {
 	u      *UI
+	send   bool // an upload
 	parts  []*fleetPart
 	rows   []*fleetRow // of all parts
 	onEnd  func()      // on the UI goroutine
@@ -265,7 +305,7 @@ func (f *fleet) start() {
 			todo = append(todo, r)
 		}
 	}
-	f.most = min(u.atOnce(), len(todo))
+	f.most = min(u.atOnce(f.send), len(todo))
 	cache := &dialCache{}
 	for _, r := range todo {
 		f.prepare(r, cache)
@@ -437,7 +477,7 @@ func (f *fleet) checkKeys(todo []*fleetRow, known *knownHosts) {
 		if r.live != nil || r.cfgErr != nil || r.host.Critical {
 			continue
 		}
-		hp := r.cfg.HostPort()
+		hp := r.cfg.KnownAs()
 		if _, _, ok := known.Lookup(hp); ok {
 			continue
 		}
@@ -454,7 +494,7 @@ func (f *fleet) checkKeys(todo []*fleetRow, known *knownHosts) {
 	f.looking.Store(0)
 	f.lookAll.Store(int32(len(first)))
 	f.each(first, func(r *fleetRow) {
-		k := byAddr[r.cfg.HostPort()]
+		k := byAddr[r.cfg.KnownAs()]
 		req, err := sshx.HostKey(r.part.ctx, r.cfg)
 		if err != nil {
 			if r.part.ctx.Err() == nil {
@@ -472,7 +512,12 @@ func (f *fleet) checkKeys(todo []*fleetRow, known *knownHosts) {
 	var keys []*newKey
 	wanted := func(r *fleetRow) bool { return r.part.ctx.Err() == nil }
 	for _, r := range first {
-		if k := byAddr[r.cfg.HostPort()]; k.req.Key != "" && slices.ContainsFunc(k.rows, wanted) {
+		k := byAddr[r.cfg.KnownAs()]
+		if k.req.Key != "" && known.Elsewhere(r.cfg.HostPort(), k.req.Key) { // moved to another network
+			known.Pin(k.req.Host, k.req.KeyType, k.req.Key, k.req.Fingerprint)
+			continue
+		}
+		if k.req.Key != "" && slices.ContainsFunc(k.rows, wanted) {
 			keys = append(keys, k)
 		}
 	}
@@ -723,8 +768,9 @@ func jobFraction(j *sftpx.Job) float32 {
 	return min(1, float32(done)/float32(total))
 }
 
-func (f *fleet) summary() string {
-	n := f.count()
+func (f *fleet) summary() string { return f.count().String() }
+
+func (n fleetCount) String() string {
 	var parts []string
 	add := func(k string, c int) {
 		if c > 0 {

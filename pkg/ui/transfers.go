@@ -87,14 +87,11 @@ func (t *transfersScreen) Layout(gtx C, u *UI) D {
 	return t.history(gtx, u)
 }
 
-// back leaves the results of an upload for the history, where their record is.
+// back leaves an upload that is under way for the history, which shows how it goes.
 func (t *transfersScreen) back(u *UI) bool {
 	sc := &u.sendScr
-	if t.tab != tabUpload || sc.run == nil {
+	if t.tab != tabUpload || sc.run == nil || sc.aside {
 		return false
-	}
-	if sc.run.ended {
-		sc.run = nil
 	}
 	t.tab = tabHistory
 	return true

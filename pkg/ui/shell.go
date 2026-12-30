@@ -69,7 +69,7 @@ func fullScreenPage(p Page) bool {
 func (u *UI) layoutCompact(gtx C) D {
 	th := u.th
 	items := []navItem{
-		{icon: icLinkNodes{}, label: i18n.T("nav.connections"), page: PageHome},
+		{icon: icDashboard, label: i18n.T("nav.home"), page: PageHome},
 		{icon: icFolderOpen, label: i18n.T("nav.files"), page: PageFiles},
 		{icon: icTerminal, label: i18n.T("nav.terminals"), page: PageTerminal, act: u.openTerminalPage},
 		{icon: icSettings, label: i18n.T("nav.settings"), page: PageSettings},
@@ -139,6 +139,7 @@ func (u *UI) railItems() []navItem {
 		{icon: icFolderOpen, label: i18n.T("nav.files"), page: PageFiles},
 		{icon: icKey, label: i18n.T("nav.keys"), page: PageKeys},
 		{icon: icSwap, label: i18n.T("nav.tunnels"), page: PageTunnels},
+		{icon: icVia, label: i18n.T("nav.gateways"), page: PageGateways},
 		{icon: icHistory, label: transfers, page: PageTransfers},
 		{icon: icTerminal, label: i18n.T("nav.commands"), page: PageRunMany},
 		{icon: icAdd, label: i18n.T("nav.addhost"), act: u.startNewHost},
@@ -596,11 +597,11 @@ func sessStateText(s *Session) string {
 // are in it only when the strip above the files isn't there to switch with.
 func (u *UI) sessionMenu(strip bool) {
 	const most = 8
-	m := &Menu{Title: i18n.T("sess.title")}
+	m, titled := &Menu{Title: i18n.T("sess.title")}, false
 	switch n := len(u.sessions); {
 	case strip || n < 2:
 		if u.active != nil {
-			m.Title = u.active.Host.Title()
+			m.Title, titled = u.active.Host.Title(), true
 		}
 	case n > most:
 		m.Items = append(m.Items, u.switchItem())
@@ -617,7 +618,7 @@ func (u *UI) sessionMenu(strip bool) {
 		u.openConnect(nil)
 	}})
 	if u.active != nil {
-		m.Items = append(m.Items, u.serverItems(u.active)...)
+		m.Items = append(m.Items, u.serverItems(u.active, titled)...)
 	}
 	u.openModal(m)
 }
@@ -844,27 +845,4 @@ func (u *UI) openTerminalPage() {
 		return
 	}
 	u.openConnect(u.connectTerminal)
-}
-
-// icLinkNodes draws the "connections" glyph from the mockup (two linked nodes).
-type icLinkNodes struct{}
-
-func (icLinkNodes) Layout(gtx C, c color.NRGBA) D {
-	sz := gtx.Constraints.Min.X
-	if sz == 0 {
-		sz = gtx.Dp(24)
-	}
-	s := float32(sz)
-	w := s * 0.09
-	r := int(s * 0.13)
-	strokeRRect(gtx, image.Rect(int(s*0.12), int(s*0.12), int(s*0.12)+2*r, int(s*0.12)+2*r), r, w, c)
-	strokeRRect(gtx, image.Rect(int(s*0.88)-2*r, int(s*0.88)-2*r, int(s*0.88), int(s*0.88)), r, w, c)
-	// S-shaped connector.
-	x0, y0 := int(s*0.12)+2*r, int(s*0.12)+r
-	fill(gtx, image.Rect(x0, y0-int(w/2), int(s*0.62), y0+int(w/2)+1), c)
-	fill(gtx, image.Rect(int(s*0.62)-int(w/2), y0, int(s*0.62)+int(w/2)+1, int(s*0.5)), c)
-	fill(gtx, image.Rect(int(s*0.38), int(s*0.5)-int(w/2), int(s*0.62)+int(w/2), int(s*0.5)+int(w/2)+1), c)
-	fill(gtx, image.Rect(int(s*0.38)-int(w/2), int(s*0.5), int(s*0.38)+int(w/2)+1, int(s*0.88)-r), c)
-	fill(gtx, image.Rect(int(s*0.38)-int(w/2), int(s*0.88)-r-int(w/2), int(s*0.88)-2*r, int(s*0.88)-r+int(w/2)+1), c)
-	return D{Size: image.Pt(sz, sz)}
 }

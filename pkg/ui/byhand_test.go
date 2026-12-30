@@ -230,6 +230,10 @@ func TestTabInReadingOrder(t *testing.T) {
 		e.router.Source().Execute(key.FocusCmd{Tag: &he.name.Editor})
 		e.frame(1366, 768)
 		for _, f := range []*Field{he.addr, he.port, he.user} {
+			if f == he.user { // "Connect through" is between the two
+				e.router.MoveFocus(key.FocusForward)
+				e.frame(1366, 768)
+			}
 			e.router.MoveFocus(key.FocusForward) // what app.Window does with a Tab nobody wants
 			e.frame(1366, 768)
 			e.frame(1366, 768)

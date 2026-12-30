@@ -261,6 +261,7 @@ func TestSeveralShots(t *testing.T) {
 func (u *UI) severalShots(e *shotEnv, tag string, w, h int) {
 	u.data.Hosts = nil
 	cat := u.data.AddCategory(map[bool]string{false: "Web servers", true: "خوادم الويب"}[i18n.RTL()]).ID
+	showAll(u)
 	u.data.Transfers = nil
 	hosts := []store.Host{
 		{Name: "prod-api", Addr: "192.0.2.20", User: "root", Port: 22, Category: cat, Critical: true}, {Name: "web-01", Addr: "192.0.2.21", User: "root", Port: 22, Category: cat},
@@ -418,10 +419,10 @@ func (u *UI) manyShots(e *shotEnv, tag string, w, h int) {
 	e.shoot(tag+"cmd3", w, h)
 	sc.run = nil
 	sc.askMany(u, 1000, func() {})
-	u.data.Settings.AtOnce = 1000
+	u.data.Settings.CommandTogether, u.data.Settings.CommandAtOnce = true, 1000
 	sc.askMany(u, 1000, func() {})
 	e.shoot(tag+"cmd4", w, h)
-	u.data.Settings.AtOnce = 0
+	u.data.Settings.CommandTogether = false
 	u.modal = nil
 	sc.drop()
 	u.navigateRoot(PageTransfers)

@@ -152,6 +152,8 @@ func (u *UI) forgetVault() {
 	u.impScr = importScreen{}
 	u.sendScr.drop()
 	u.runScr.drop()
+	u.gates, u.routes = nil, nil
+	u.gwScr = gatewaysScreen{}
 	u.back = u.back[:0]
 	u.modal, u.over = nil, nil
 	u.locked = true

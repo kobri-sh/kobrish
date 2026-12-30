@@ -326,33 +326,7 @@ func segmented(gtx C, th *Theme, clicks []widget.Clickable, labels []string, sel
 	})
 }
 
-// --- tiles, fab, ring --------------------------------------------------------
-
-func tile(gtx C, th *Theme, click *widget.Clickable, ic Icon, label string, col [3]color.NRGBA) D {
-	return pressable(gtx, th, click, 16, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return box(gtx, 16, col[0], col[1], func(gtx C) D {
-			return layout.Inset{Top: 10, Bottom: 10, Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
-				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-					rigid(func(gtx C) D {
-						return layout.Center.Layout(gtx, func(gtx C) D {
-							s := gtx.Dp(52)
-							fillCircle(gtx, image.Pt(s/2, s/2), s/2, col[2])
-							gtx.Constraints = layout.Exact(image.Pt(s, s))
-							return layout.Center.Layout(gtx, func(gtx C) D {
-								return drawIcon(gtx, ic, 28, color.NRGBA{255, 255, 255, 255})
-							})
-						})
-					}),
-					spacerH(8),
-					rigid(func(gtx C) D {
-						return layout.Center.Layout(gtx, func(gtx C) D { return th.Text(gtx, 13, label, th.P.Text, false) })
-					}),
-				)
-			})
-		})
-	})
-}
+// --- fab, ring --------------------------------------------------------
 
 func fab(gtx C, th *Theme, click *widget.Clickable, ic Icon) D {
 	return click.Layout(gtx, func(gtx C) D {

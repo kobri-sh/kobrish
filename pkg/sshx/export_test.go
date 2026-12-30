@@ -15,3 +15,17 @@ func ShortHandshake(d time.Duration) func() {
 	handshakeTimeout = d
 	return func() { handshakeTimeout = old }
 }
+
+// SetGateLinger changes gateLinger; the result restores it.
+func SetGateLinger(d time.Duration) func() {
+	old := gateLinger
+	gateLinger = d
+	return func() { gateLinger = old }
+}
+
+// ShortDirect shortens directKey; the result restores it.
+func ShortDirect(d time.Duration) func() {
+	old := directKey
+	directKey = d
+	return func() { directKey = old }
+}

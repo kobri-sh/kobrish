@@ -38,10 +38,11 @@ func (u *UI) openModal(m Modal) {
 }
 
 func (u *UI) closeModal() {
-	if d, ok := u.modal.(*Dialog); ok && d.OnDismiss != nil {
-		d.OnDismiss()
-	}
+	d, ok := u.modal.(*Dialog)
 	u.modal = nil
+	if ok && d.OnDismiss != nil {
+		d.OnDismiss() // may open another
+	}
 }
 
 var scrimTag = new(int)
@@ -152,6 +153,7 @@ type Dialog struct {
 	Fields    []*Field
 	Body      func(gtx C) D
 	Under     layout.Widget // below the fields
+	Rows      *widget.List  // the list in Body, if it scrolls: the dialog doesn't then, or it would take the finger
 	Check     string        // a checkbox below the fields, "" for none
 	Checked   widget.Bool
 	First     *Field // focused at first on desktop, for fields drawn by Body
@@ -278,6 +280,13 @@ func (d *Dialog) Layout(gtx C, u *UI) D {
 						gtx.Constraints.Max.Y = max(0, gtx.Constraints.Max.Y-bd.Size.Y-gtx.Dp(18))
 						d.list.Axis = layout.Vertical
 						items := d.items()
+						if d.Rows != nil {
+							col := make([]layout.FlexChild, len(items))
+							for i, it := range items {
+								col[i] = rigid(func(gtx C) D { return it(gtx, th) })
+							}
+							return layout.Flex{Axis: layout.Vertical}.Layout(gtx, col...)
+						}
 						// The scroll bar goes into the dialog's margin, so that the
 						// fields are as wide as the title and the buttons.
 						bar := th.scrollBarW(gtx)
@@ -745,11 +754,11 @@ func (u *UI) showHostKeyDialog(req sshx.HostKeyRequest, reply chan<- bool) {
 	if req.Changed {
 		d.Title = i18n.T("hostkey.changed.title")
 		d.Icon, d.IconColor = icWarning, u.th.P.Danger
-		d.Message = i18n.F("hostkey.changed.msg", req.Host)
+		d.Message = i18n.F("hostkey.changed.msg", u.keyHost(req.Host))
 	} else {
 		d.Title = i18n.T("hostkey.new.title")
 		d.Icon = icFingerpr
-		d.Message = i18n.F("hostkey.new.msg", req.Host)
+		d.Message = i18n.F("hostkey.new.msg", u.keyHost(req.Host))
 	}
 	d.Body = func(gtx C) D {
 		th := u.th
@@ -898,9 +907,23 @@ func (u *UI) pickHost(title string, onPick func(store.Host)) {
 		u.startNewHost()
 		return
 	}
+	hosts := u.data.RecentHosts()
+	if len(hosts) > fewPicks {
+		all := []pickItem{{newItem, i18n.T("hosts.add"), ""}}
+		for _, h := range hosts {
+			all = append(all, pickItem{h.ID, h.Title(), h.Label()})
+		}
+		u.pickOne(pickServers, icServer, title, "", "", all, func(id string) {
+			if id == newItem {
+				u.startNewHost()
+			} else if h, ok := u.data.Host(id); ok {
+				onPick(h)
+			}
+		})
+		return
+	}
 	m := &Menu{Title: title}
-	for _, h := range u.data.RecentHosts() {
-		h := h
+	for _, h := range hosts {
 		m.Items = append(m.Items, MenuItem{Icon: icServer, Label: hostLabel(h), Action: func() { onPick(h) }})
 	}
 	m.Items = append(m.Items, MenuItem{Icon: icAdd, Label: i18n.T("hosts.add"), Action: u.startNewHost})

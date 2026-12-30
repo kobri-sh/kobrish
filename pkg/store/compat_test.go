@@ -124,6 +124,7 @@ func TestUnknownFieldsKept(t *testing.T) {
 		"transfers":[{"name":"f","host":"h","remote":"/","size":1,"upload":false,"ok":true,"time":"2026-01-01T00:00:00Z","speed":5}],
 		"known_hosts":[{"host":"x:22","type":"t","key":"k","fingerprint":"f","added":"2026-01-01T00:00:00Z","comment":"c"}],
 		"categories":[{"id":"c1","name":"Work","colour":"blue"}],
+		"networks":[{"id":"n1","name":"Office","gates":["h1"],"metric":7}],
 		"settings":{"term_font_size":14,"keepalive_sec":20,"parallel_transfers":2,"cursor_blink":false}}`
 
 	dir := t.TempDir()
@@ -152,7 +153,7 @@ func TestUnknownFieldsKept(t *testing.T) {
 	}
 	out, _ := json.Marshal(v2.Data)
 	for _, want := range []string{`"future_section":{"a":1}`, `"jump_host":"bastion"`, `"hardware":true`, `"note":"x"`,
-		`"color":"red"`, `"speed":5`, `"comment":"c"`, `"colour":"blue"`, `"cursor_blink":false`, `"name":"renamed"`, `"show_hidden":true`} {
+		`"color":"red"`, `"speed":5`, `"comment":"c"`, `"colour":"blue"`, `"metric":7`, `"cursor_blink":false`, `"name":"renamed"`, `"show_hidden":true`} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("lost %s after save:\n%s", want, out)
 		}

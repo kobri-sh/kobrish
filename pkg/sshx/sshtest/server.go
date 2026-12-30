@@ -39,8 +39,10 @@ type Server struct {
 	// RealShell serves bash on a pseudo-terminal instead of the echo shell
 	// (manual testing; see TestServe).
 	RealShell bool
-	// Env is added to the environment of remote commands.
-	Env []string
+	env       []string // SetEnv
+
+	// NoForwarding refuses direct-tcpip channels, like AllowTcpForwarding no.
+	NoForwarding atomic.Bool
 
 	mu         sync.Mutex
 	kex        []string // see SetKeyExchanges
@@ -170,6 +172,10 @@ func (s *Server) handle(c net.Conn, cfg *ssh.ServerConfig) {
 			}
 			go s.session(ch, creqs)
 		case "direct-tcpip":
+			if s.NoForwarding.Load() {
+				nc.Reject(ssh.Prohibited, "open failed")
+				continue
+			}
 			var p struct {
 				Host     string
 				Port     uint32
@@ -252,7 +258,7 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			r.Reply(true, nil)
 			c := exec.Command("sh", "-c", cmd)
 			c.Dir = s.Root
-			c.Env = append(os.Environ(), s.Env...)
+			c.Env = append(os.Environ(), s.environ()...)
 			c.Stdout, c.Stderr = ch, ch.Stderr()
 			if in, err := c.StdinPipe(); err == nil { // c.Stdin would make Run wait for the client's end of file
 				go func() {
@@ -303,4 +309,17 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			}
 		}
 	}
+}
+
+// SetEnv adds env to the environment of the commands that start from now on.
+func (s *Server) SetEnv(env ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.env = env
+}
+
+func (s *Server) environ() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.env
 }

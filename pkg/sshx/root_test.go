@@ -43,7 +43,7 @@ func sudoServer(t *testing.T, pass string) (*sshx.Conn, string, string) {
 	os.WriteFile(filepath.Join(bin, "sudo"), []byte(fakeSudo), 0o755)
 	os.WriteFile(filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 1000\n"), 0o755)
 	srv := sshtest.Start(t, root)
-	srv.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "PASS=" + pass, "SUDO_LOG=" + log}
+	srv.SetEnv("PATH="+bin+":"+os.Getenv("PATH"), "PASS="+pass, "SUDO_LOG="+log)
 	confirms := 0
 	c, err := sshx.Dial(context.Background(), cfgFor(srv, &memKnown{m: map[string][2]string{}}, &confirms))
 	if err != nil {

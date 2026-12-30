@@ -101,7 +101,7 @@ func outputBox(gtx C, u *UI, r *fleetRow, res fleetResult) D {
 	text, more := lastLines(res.out, n)
 	return th.Row(gtx, layout.Start,
 		flexed(1, func(gtx C) D {
-			return pressable(gtx, th, &r.click, 10, func(gtx C) D {
+			return func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				return box(gtx, 10, th.P.SurfaceAlt, th.P.Border, func(gtx C) D {
 					return layout.UniformInset(10).Layout(gtx, func(gtx C) D {
@@ -111,7 +111,10 @@ func outputBox(gtx C, u *UI, r *fleetRow, res fleetResult) D {
 								case !more && !res.cut:
 									return D{}
 								case more && !r.open:
-									return drawIcon(gtx, icExpand, 18, th.P.TextMuted)
+									gtx.Constraints.Min.X = 0
+									return th.Inset(0, 0, 6, 0).Layout(gtx, func(gtx C) D {
+										return smallButton(gtx, th, &r.click, icUnfoldAll, i18n.T("many.allout"), th.P.Primary)
+									})
 								}
 								return th.Text(gtx, 12, i18n.T("many.cut"), th.P.TextMuted, false)
 							}),
@@ -122,7 +125,7 @@ func outputBox(gtx C, u *UI, r *fleetRow, res fleetResult) D {
 						)
 					})
 				})
-			})
+			}(gtx)
 		}),
 		rigid(func(gtx C) D {
 			return tipButton(gtx, th, &r.copyBtn, icCopy, 20, 40, th.P.TextSec, i18n.T("many.copy"))

@@ -25,7 +25,8 @@ type hostEditScreen struct {
 	keyBtn                                 widget.Clickable
 	fav, critical                          widget.Bool
 	category                               string
-	catBtn                                 widget.Clickable
+	catBtn, viaBtn                         widget.Clickable
+	via                                    string
 	save, saveConnect, del, genKey, imKey  widget.Clickable
 	list                                   widget.List
 	howMany                                [2]widget.Clickable
@@ -41,7 +42,7 @@ func (e *hostEditScreen) form() string {
 	f := []string{e.name.Editor.Text(), e.addr.Editor.Text(), e.port.Editor.Text(), e.user.Editor.Text(),
 		e.pass.Editor.Text(), e.startDir.Editor.Text()}
 	if e.id != "" {
-		f = append(f, e.auth, e.keyID, e.category, strconv.FormatBool(e.fav.Value), strconv.FormatBool(e.critical.Value))
+		f = append(f, e.auth, e.keyID, e.category, e.via, strconv.FormatBool(e.fav.Value), strconv.FormatBool(e.critical.Value))
 	}
 	return strings.Join(f, "\x00")
 }
@@ -57,7 +58,7 @@ func (u *UI) editHost(h store.Host) {
 		return
 	}
 	e := &u.hostEdit
-	*e = hostEditScreen{id: h.ID, orig: h, auth: h.Auth, keyID: h.KeyID}
+	*e = hostEditScreen{via: h.Net, id: h.ID, orig: h, auth: h.Auth, keyID: h.KeyID}
 	if e.auth == "" {
 		e.auth = store.AuthPassword
 	}
@@ -132,6 +133,7 @@ func (e *hostEditScreen) collect(u *UI) (store.Host, bool) {
 	h.Auth = e.auth
 	h.Password = e.pass.Editor.Text()
 	h.KeyID = e.keyID
+	h.Net = e.via
 	if h.Auth == store.AuthKey && h.KeyID == "" {
 		u.toastErr(i18n.T("host.pickkey"))
 		ok = false
@@ -146,6 +148,9 @@ func (e *hostEditScreen) collect(u *UI) (store.Host, bool) {
 func (e *hostEditScreen) store(u *UI) (store.Host, bool) {
 	h, ok := e.collect(u)
 	if !ok {
+		return h, false
+	}
+	if h.Net != "" && (h.Net != e.orig.Net || h.ID == "") && !u.roomVia(h.ID) {
 		return h, false
 	}
 	h = u.data.EditHost(e.orig, h)
@@ -212,6 +217,9 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 	if e.imKey.Clicked(gtx) {
 		u.importKeyDialog(func(k store.Key) { e.keyID, e.auth = k.ID, store.AuthKey })
 	}
+	if e.viaBtn.Clicked(gtx) {
+		u.pickNet("", e.via, e.id, func(id string) { e.via = id })
+	}
 	if e.catBtn.Clicked(gtx) {
 		u.pickCategory(e.name.Text(), e.category, func(id string) { e.category = id })
 	}
@@ -253,6 +261,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		func(gtx C) D {
 			return th.fields(gtx, []float32{3, 1}, e.addr, e.port)
 		},
+		func(gtx C) D { return u.viaRow(gtx, &e.viaBtn, e.via, e.id) },
 		func(gtx C) D { return e.user.Layout(gtx, th) },
 		func(gtx C) D {
 			return th.Col(gtx,

@@ -55,11 +55,21 @@ func (c *Conn) waitOut(res <-chan error) error {
 			return errSilent
 		case <-probe.C:
 			go func() {
+				if g := c.gated; g != nil {
+					var there net.Addr
+					if g.reach(ctx, c.cfg.HostPort(), probeEvery) || c.cfg.Via.elsewhere(ctx, c.cfg, g, nil) {
+						there = c.Client.LocalAddr()
+					}
+					reached <- there
+					return
+				}
 				d := net.Dialer{Timeout: probeEvery, KeepAlive: -1}
 				var from net.Addr
 				if raw, err := d.DialContext(ctx, "tcp", c.cfg.HostPort()); err == nil {
 					from = raw.LocalAddr()
 					raw.Close()
+				} else if r := c.cfg.Via; r != nil && r.elsewhere(ctx, c.cfg, nil, c.Client.LocalAddr()) {
+					from = c.Client.LocalAddr()
 				}
 				reached <- from
 			}()

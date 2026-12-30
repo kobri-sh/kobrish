@@ -65,6 +65,8 @@ func TestMonkey(t *testing.T) {
 			u.connect(h, nil)
 		}
 	}
+	u.data.EditNetwork(u.data.AddNetwork("office", "m1").ID, func(n *store.Network) { n.Gates = append(n.Gates, "m2") })
+	u.setNet(u.data.Networks[len(u.data.Networks)-1].ID, "m3")
 	u.connect(h1, nil)
 
 	sizes := []image.Point{{1280, 820}, {1920, 1080}, {900, 500}, {700, 900}, {500, 300}}
@@ -165,7 +167,7 @@ func TestMonkey(t *testing.T) {
 				c.Close()
 			}
 		case n < 98 && r.IntN(3) == 0 && !u.locked: // pages that clicks seldom reach
-			to := []Page{PageTransfers, PageRunMany, PageKeys, PageTunnels, PageHome}[r.IntN(5)]
+			to := []Page{PageTransfers, PageRunMany, PageKeys, PageTunnels, PageGateways, PageHome}[r.IntN(6)]
 			note("page %v", to)
 			u.navigateRoot(to)
 			if sc := u.severalNow(); sc != nil && sc.run == nil && r.IntN(2) == 0 {

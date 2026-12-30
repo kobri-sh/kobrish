@@ -154,7 +154,7 @@ func fakeBin(t *testing.T, srv *sshtest.Server, scripts map[string]string) strin
 			t.Fatal(err)
 		}
 	}
-	srv.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "BIN=" + bin}
+	srv.SetEnv("PATH="+bin+":"+os.Getenv("PATH"), "BIN="+bin)
 	return bin
 }
 

@@ -92,6 +92,7 @@ type (
 	transferJSON  TransferRecord
 	knownHostJSON KnownHost
 	categoryJSON  Category
+	networkJSON   Network
 	prefsJSON     Prefs
 	syncJSON      SyncConfig
 )

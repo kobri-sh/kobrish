@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/store"
 )
@@ -44,10 +46,19 @@ func (u *UI) roomFor(h store.Host, again func()) bool {
 		return true
 	}
 	open := u.otherConns(h.ID)
+	title, msg := i18n.F("limit.title", freeConns), i18n.F("limit.msg", h.Title())
 	if len(open) < freeConns {
-		return true
+		if h.Net == "" {
+			return true
+		}
+		// One at a time behind a gateway (decided 2026-12-30).
+		open = slices.DeleteFunc(open, func(s *Session) bool { return s.Host.Net == "" })
+		if len(open) == 0 {
+			return true
+		}
+		title, msg = i18n.T("via.limit.title"), i18n.F("via.limit.msg", h.Title())
 	}
-	m := &Menu{Title: i18n.F("limit.title", freeConns), Subtitle: i18n.F("limit.msg", h.Title())}
+	m := &Menu{Title: title, Subtitle: msg}
 	if u.plat.BuyPro != nil {
 		m.Items = append(m.Items, MenuItem{Icon: icStar, Label: i18n.T("pro.get"), Selected: true, Action: u.proMenu})
 	}

@@ -51,7 +51,6 @@ type filesScreen struct {
 	clearQueue widget.Clickable
 	queueFold  widget.Clickable
 	stats      widget.Clickable
-	queueOpen  map[bool]bool // by tight layout; see queueIsOpen
 }
 
 type queueRowW struct{ cancel, retry widget.Clickable }
@@ -975,6 +974,16 @@ func (u *UI) phoneSelecting() bool {
 func (u *UI) selectionMenu(b *Browser) {
 	sel := b.selection()
 	m := &Menu{Title: i18n.F("files.selected", len(sel))}
+	if u.class == expanded {
+		for _, a := range b.selActions() {
+			if a.click == &b.dlBtn {
+				m.Items = append(m.Items, MenuItem{Icon: a.icon, Label: a.label, Action: func() { u.fetchSelected(b) }})
+			}
+		}
+	}
+	if b.sess != nil && u.canCopyToLocal() {
+		m.Items = append(m.Items, MenuItem{Icon: icDownload, Label: i18n.F("files.tolocal", u.localDir()), Action: func() { u.copyBetween(b, sel, u.local) }})
+	}
 	if u.class == expanded { // the bar below has them elsewhere
 		m.Items = append(m.Items,
 			MenuItem{Icon: icCopy, Label: i18n.T("action.copy"), Keys: keyLabel("C"), Action: func() { b.toClip(sel, false) }},
@@ -985,16 +994,6 @@ func (u *UI) selectionMenu(b *Browser) {
 		e := sel[0]
 		if b.hasModes() {
 			m.Items = append(m.Items, MenuItem{Icon: icSecurity, Label: i18n.T("files.permissions"), Action: func() { u.chmodDialog(b, e) }})
-		}
-	}
-	if b.sess != nil && u.canCopyToLocal() {
-		m.Items = append(m.Items, MenuItem{Icon: icDownload, Label: i18n.F("files.tolocal", u.localDir()), Action: func() { u.copyBetween(b, sel, u.local) }})
-	}
-	if u.class == expanded {
-		for _, a := range b.selActions() {
-			if a.click == &b.dlBtn {
-				m.Items = append(m.Items, MenuItem{Icon: a.icon, Label: a.label, Action: func() { u.fetchSelected(b) }})
-			}
 		}
 	}
 	m.Items = append(m.Items, MenuItem{Icon: icLink, Label: i18n.T("files.copypaths"), Action: func() {

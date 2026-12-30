@@ -31,7 +31,11 @@ func TestNestedButtonDoesNotClickCard(t *testing.T) {
 		e.frame(W, H)
 		e.frame(W, H)
 	}
-	tap(712, 616) // ⋮ of the first host card
+	y := float32(240)
+	for ; y < 800 && u.modal == nil; y += 20 { // ⋮ of the first host card
+		tap(712, y)
+	}
+	y -= 20
 	if _, ok := u.modal.(*Menu); !ok {
 		t.Fatalf("menu not opened (modal=%T)", u.modal)
 	}
@@ -40,7 +44,7 @@ func TestNestedButtonDoesNotClickCard(t *testing.T) {
 	}
 	u.modal = nil
 	e.frame(W, H)
-	tap(400, 616) // card body still connects
+	tap(400, y) // card body still connects
 	if len(u.sessions) != 1 || u.page != PageFiles {
 		t.Fatalf("card body tap: sessions=%d page=%v", len(u.sessions), u.page)
 	}

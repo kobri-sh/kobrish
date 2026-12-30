@@ -352,6 +352,7 @@ func (u *UI) proFor(why string) {
 		i18n.T("pro.p.copy"),
 		i18n.T("pro.p.several"),
 		i18n.T("pro.p.sorted"),
+		i18n.T("pro.p.via"),
 		i18n.T("pro.p.services"),
 	}}
 	if u.plat.ProTiers != nil {

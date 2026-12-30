@@ -82,7 +82,7 @@ func TestRunOnSeveral(t *testing.T) {
 	}
 
 	// Codes, a wrong password asked for once, and another try with only what failed.
-	sc.change.Click()
+	u.goBack()
 	e.frame(1280, 800)
 	bad, _ := u.data.Host(hosts[2].ID)
 	bad.Password = "wrong"
@@ -117,7 +117,7 @@ func TestRunOnSeveral(t *testing.T) {
 	}
 
 	// Stopping, also from another page; the result stays until it is seen.
-	sc.change.Click()
+	u.goBack()
 	e.frame(1280, 800)
 	sc.cmd.Editor.SetText("sleep 30")
 	begin()
@@ -148,12 +148,12 @@ func TestRunOnSeveral(t *testing.T) {
 	}
 	u.navigateRoot(PageRunMany)
 	e.frame(1280, 800)
-	sc.change.Click()
+	u.goBack()
 	e.frame(1280, 800)
 	u.navigateRoot(PageHome)
 	e.frame(1280, 800)
-	if sc.run != nil || sc.open {
-		t.Fatal("kept after it was given up")
+	if sc.run == nil || !sc.aside {
+		t.Fatal("what a command wrote is gone")
 	}
 }
 
@@ -161,10 +161,12 @@ func TestRunOnSeveral(t *testing.T) {
 func TestSeveralAtOnce(t *testing.T) {
 	e, hosts, _, wait := severalEnv(t, false, 6)
 	u, sc := e.u, &e.u.runScr
-	if u.atOnce() != 5 {
-		t.Fatal(u.atOnce())
+	if u.atOnce(false) != 1 || u.atOnce(true) != 1 {
+		t.Fatal("not one by one at first")
 	}
 	u.openSeveral(false, hosts)
+	e.frame(1280, 800)
+	sc.modes[1].Click()
 	e.frame(1280, 800)
 	sc.number.Editor.SetText("")
 	sc.cmd.Editor.SetText("true")
@@ -187,12 +189,30 @@ func TestSeveralAtOnce(t *testing.T) {
 	if most != 2 || states(sc.run) != "ddddddd" {
 		t.Fatal(most, states(sc.run))
 	}
-	if u.atOnce() != 2 {
-		t.Fatal("not remembered")
+	if u.atOnce(false) != 2 || u.atOnce(true) != 1 {
+		t.Fatal("not remembered, or for uploads too")
 	}
-	u.setAtOnce(0)
-	if u.atOnce() != 1 {
+	u.setAtOnce(false, 0)
+	if u.atOnce(false) != 1 {
 		t.Fatal("none")
+	}
+	// One by one again, which keeps the number.
+	u.setAtOnce(false, 4)
+	u.goBack()
+	e.frame(1280, 800)
+	sc.modes[0].Click()
+	e.frame(1280, 800)
+	sc.goBtn.Click()
+	e.frame(1280, 800)
+	most = 0
+	wait("the end", func() bool {
+		if sc.run != nil {
+			most = max(most, sc.run.count().running)
+		}
+		return sc.run != nil && sc.run.ended
+	})
+	if most != 1 || u.atOnce(false) != 1 || u.manyNumber(false) != 4 {
+		t.Fatal(most, u.atOnce(false), u.manyNumber(false))
 	}
 }
 
@@ -236,7 +256,6 @@ func TestSendToSeveral(t *testing.T) {
 		return []io.ReadCloser{a, b}, nil
 	}
 	// All of them are this computer, so one at a time: the names are taken from the second on.
-	u.setAtOnce(1)
 	dst := t.TempDir()
 	run := func(policy takenPolicy, dir string) string {
 		t.Helper()
@@ -324,9 +343,9 @@ func TestSendFromPhone(t *testing.T) {
 	u, sc := e.u, &e.u.sendScr
 	bought := false
 	u.plat.ProState = func() ProState { return ProState{Bought: bought, TrialEnd: time.Now().Add(time.Hour)} }
-	for _, it := range u.severalItems(hosts) {
+	for _, send := range []bool{true, false} {
 		u.modal = nil
-		it.Action()
+		u.openSeveral(send, hosts)
 		if offeredFor(u) != i18n.T("pro.whyseveral") || u.page == PageTransfers || u.page == PageRunMany {
 			t.Fatal("no offer")
 		}

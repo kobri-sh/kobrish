@@ -19,8 +19,7 @@ import (
 )
 
 // Palette holds every color the UI uses. Light mirrors the soft, airy look of
-// Mi File Manager: pale grey canvas, white rounded cards, a teal accent and
-// pastel category tiles.
+// Mi File Manager: pale grey canvas, white rounded cards and a teal accent.
 type Palette struct {
 	Bg, Surface, SurfaceAlt, Card, Border, Divider color.NRGBA
 	Text, TextSec, TextMuted                       color.NRGBA
@@ -33,8 +32,7 @@ type Palette struct {
 	RingTrack, RingA, RingB                    color.NRGBA
 	Folder                                     color.NRGBA
 
-	// Quick tiles: background, border, disc.
-	TileTerm, TileKeys, TileTunnel, TileXfer [3]color.NRGBA
+	Star color.NRGBA // of servers pinned to the top
 
 	// Terminal chrome (header, tabs, key row) is always dark.
 	TermChrome, TermChromeHi, TermChromeBorder, TermChromeText, TermChromeMuted color.NRGBA
@@ -71,10 +69,7 @@ var LightPalette = Palette{
 	Danger: rgb(0xE5484D), DangerSoft: rgb(0xFDE8E8), Warning: rgb(0xF2A01E), Success: rgb(0x34A853), Info: rgb(0x3A8DD6),
 	RingTrack: rgb(0xE3E8EA), RingA: rgb(0x14A08F), RingB: rgb(0x4285F4),
 	Folder:     rgb(0xF7C548),
-	TileTerm:   [3]color.NRGBA{rgb(0xE4F4F1), rgb(0xA6DCD3), rgb(0x2E9C8C)},
-	TileKeys:   [3]color.NRGBA{rgb(0xFFF6DB), rgb(0xF3DC8E), rgb(0xF2B826)},
-	TileTunnel: [3]color.NRGBA{rgb(0xE5F0FA), rgb(0xAACBEA), rgb(0x3A8DD6)},
-	TileXfer:   [3]color.NRGBA{rgb(0xFFEDE6), rgb(0xF4BBA6), rgb(0xF2744A)},
+	Star:       rgb(0xF2744A),
 	TermChrome: rgb(0x18232B), TermChromeHi: rgb(0x22313B), TermChromeBorder: rgb(0x2C3B46),
 	TermChromeText: rgb(0xE3E9EE), TermChromeMuted: rgb(0x8796A2),
 }
@@ -89,10 +84,7 @@ var DarkPalette = Palette{
 	Danger: rgb(0xF0686D), DangerSoft: rgb(0x3A1D20), Warning: rgb(0xF5B342), Success: rgb(0x4CC38A), Info: rgb(0x5FA8F2),
 	RingTrack: rgb(0x2A363B), RingA: rgb(0x2DB8A6), RingB: rgb(0x5B9BF5),
 	Folder:     rgb(0xE9B940),
-	TileTerm:   [3]color.NRGBA{rgb(0x16302C), rgb(0x245048), rgb(0x2DB8A6)},
-	TileKeys:   [3]color.NRGBA{rgb(0x33301C), rgb(0x5A4F25), rgb(0xE9B135)},
-	TileTunnel: [3]color.NRGBA{rgb(0x182A3A), rgb(0x284A66), rgb(0x4C97DF)},
-	TileXfer:   [3]color.NRGBA{rgb(0x3A2620), rgb(0x66402F), rgb(0xF2804F)},
+	Star:       rgb(0xF2804F),
 	TermChrome: rgb(0x141D24), TermChromeHi: rgb(0x1F2C36), TermChromeBorder: rgb(0x2A3944),
 	TermChromeText: rgb(0xE3E9EE), TermChromeMuted: rgb(0x8796A2),
 }

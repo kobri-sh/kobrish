@@ -114,6 +114,7 @@ func mergeData(base, mine, theirs *Data) *Data {
 		Transfers:  mergeTransfers(base.Transfers, mine.Transfers, theirs.Transfers),
 		KnownHosts: mergeList(base.KnownHosts, mine.KnownHosts, theirs.KnownHosts, knownHostID, mergeValue[KnownHost]),
 		Categories: mergeList(base.Categories, mine.Categories, theirs.Categories, categoryID, mergeValue[Category]),
+		Networks:   mergeList(base.Networks, mine.Networks, theirs.Networks, networkID, mergeValue[Network]),
 		Settings:   mergeValue(base.Settings, mine.Settings, theirs.Settings),
 		Sync:       mergeValue(base.Sync, mine.Sync, theirs.Sync),
 		Open:       theirs.Open,
@@ -166,6 +167,7 @@ func mergeData(base, mine, theirs *Data) *Data {
 		}
 	}
 	d.tidyCategories()
+	d.tidyNetworks(hostGone)
 	d.normalize()
 	return d
 }
@@ -203,6 +205,9 @@ func mergeExtra(base, mine, theirs string) string {
 // the edit didn't touch keep their current values, which may have changed
 // since (last use, or an edit in another window).
 func (d *Data) EditHost(orig, edited Host) Host {
+	if edited.Category != orig.Category || edited.Favorite != orig.Favorite {
+		edited.Order = 0 // its place was among others
+	}
 	if cur, ok := d.Host(edited.ID); ok {
 		edited = mergeHost(orig, edited, cur)
 		if _, ok := d.Key(edited.KeyID); !ok && edited.KeyID != "" {

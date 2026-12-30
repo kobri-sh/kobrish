@@ -195,7 +195,7 @@ func (u *UI) hostSelActions(chosen []store.Host) []selAction {
 		out = append(out, selAction{&s.connBtn, icLink, i18n.T("hosts.connect"), false})
 	}
 	if off < len(chosen) {
-		out = append(out, selAction{&s.discBtn, icPower, i18n.T("hosts.disconnect"), false})
+		out = append(out, selAction{&s.discBtn, icPower, i18n.T("hosts.disconnect"), true})
 	}
 	return append(out, selAction{&s.delBtn, icDelete, i18n.T("action.delete"), true})
 }
@@ -203,9 +203,6 @@ func (u *UI) hostSelActions(chosen []store.Host) []selAction {
 // chosenMenu has what is used less often than the buttons.
 func (u *UI) chosenMenu(chosen []store.Host) {
 	m := &Menu{Title: i18n.F("files.selected", len(chosen))}
-	if len(chosen) > 1 {
-		m.Items = append(m.Items, u.severalItems(chosen)...)
-	}
 	fav := 0
 	cat := chosen[0].Category
 	for _, h := range chosen {
@@ -227,6 +224,13 @@ func (u *UI) chosenMenu(chosen []store.Host) {
 		u.hostSel.clear()
 		u.save()
 	}
+	if u.proFeatures() {
+		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
+			u.pickCategory(i18n.F("files.selected", len(chosen)), cat, func(id string) {
+				edit(func(h *store.Host) { h.Category = id })
+			})
+		}})
+	}
 	if fav < len(chosen) {
 		ic, label := favItem(false)
 		m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Action: func() { edit(func(h *store.Host) { h.Favorite = true }) }})
@@ -234,13 +238,6 @@ func (u *UI) chosenMenu(chosen []store.Host) {
 	if fav > 0 {
 		ic, label := favItem(true)
 		m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Action: func() { edit(func(h *store.Host) { h.Favorite = false }) }})
-	}
-	if u.proFeatures() {
-		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
-			u.pickCategory(i18n.F("files.selected", len(chosen)), cat, func(id string) {
-				edit(func(h *store.Host) { h.Category = id })
-			})
-		}})
 	}
 	u.openModal(m)
 }
@@ -290,6 +287,10 @@ func (u *UI) deleteHosts(hosts []store.Host) {
 	title := i18n.T("hosts.deletetitles")
 	if len(hosts) == 1 {
 		title, msg = i18n.T("hosts.deletetitle"), i18n.F("hosts.deletemsg", hosts[0].Title())
+	}
+	gone := func(id string) bool { return slices.ContainsFunc(hosts, func(x store.Host) bool { return x.ID == id }) }
+	if n := u.cutOff(gone); n > 0 {
+		msg += "\n\n" + i18n.Plural("via.behind.many", n)
 	}
 	if u.data.Sync.On() {
 		msg += " " + i18n.T("hosts.deletesync")

@@ -17,6 +17,7 @@ func TestLanguageSwitchFields(t *testing.T) {
 	u := e.u
 	i18n.Set(i18n.English)
 	for _, send := range []bool{true, false} {
+		u.setConcurrent(send, true)
 		u.openSeveral(send, nil)
 		e.frame(1080, 2340)
 		u.prefs.Language = i18n.Arabic

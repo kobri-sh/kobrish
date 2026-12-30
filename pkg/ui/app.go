@@ -30,6 +30,7 @@ import (
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/sftpx"
+	"github.com/kobri-sh/kobrish/pkg/sshx"
 	"github.com/kobri-sh/kobrish/pkg/store"
 	"github.com/kobri-sh/kobrish/pkg/term"
 )
@@ -155,6 +156,7 @@ const (
 	PageHostImport
 	PageRunMany
 	PageService
+	PageGateways
 )
 
 // sizeClass is the responsive breakpoint.
@@ -261,6 +263,9 @@ type UI struct {
 	setScr    settingsScreen
 	editorScr editorScreen
 	tabs      serverTabs
+	gates     map[string]*viaGate    // by Host.ID (via.go)
+	routes    map[string]*sshx.Route // by Network.ID
+	gwScr     gatewaysScreen
 	drag      paneDrag
 	svcScr    servicesScreen
 	impScr    importScreen
@@ -570,10 +575,10 @@ func (u *UI) goBack() bool {
 	if u.page == PageFiles && u.class != expanded && u.active != nil && u.active.Remote != nil && u.phonePane().goBack() {
 		return true
 	}
-	if sc := u.severalNow(); sc != nil && sc.leaveGroup() {
+	if sc := u.severalNow(); sc != nil && sc.leaveResults() {
 		return true
 	}
-	if u.page == PageTransfers && u.xferScr.back(u) {
+	if u.page == PageTransfers && u.xferScr.back(u) || u.page == PageGateways && u.gwScr.choose(u) {
 		return true
 	}
 	if n := len(u.back); n > 0 {
@@ -962,6 +967,9 @@ func (u *UI) recordTransfer(v sftpx.JobView) {
 func errText(err error) string {
 	if err == nil {
 		return ""
+	}
+	if atGate(err) {
+		return friendlyErr(err)
 	}
 	// The usual reasons, in the user's language.
 	for _, r := range []struct {

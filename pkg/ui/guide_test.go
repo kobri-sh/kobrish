@@ -127,6 +127,7 @@ func guideShots(t *testing.T, out, lang string) {
 	u.setCategory("h1", clients.ID)
 	u.setCategory("h3", clients.ID)
 	u.setCategory("h2", work.ID)
+	showAll(u)
 	e.shoot(name("05b-categories"), dw, dh)
 	u.data.DeleteCategory(clients.ID)
 	u.data.DeleteCategory(work.ID)
@@ -316,7 +317,7 @@ func (u *UI) guideSeveral(e *shotEnv, name func(string) string, w, h int) {
 	sc.dir.Editor.SetText("/etc/mysql")
 	sc.pick.sel["db-main"], sc.pick.sel["db-copy"], sc.pick.dirty = true, true, true
 	e.frame(w, h)
-	sc.leaveGroup()
+	sc.shut = false
 	e.shoot(name("15d-groups"), w, h)
 	sc.drop()
 
@@ -349,6 +350,7 @@ func (u *UI) guideHosts() (all []store.Host, back func()) {
 		}
 		all = append(all, u.data.PutHost(store.Host{ID: n, Name: n, Addr: "192.0.2." + strconv.Itoa(20+i), User: "deploy", Port: 22, Category: c}))
 	}
+	showAll(u)
 	return all, func() { u.data.Hosts, u.data.Categories, u.data.Transfers = hosts, cats, history }
 }
 

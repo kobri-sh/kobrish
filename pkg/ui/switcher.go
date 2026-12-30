@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"image"
 	"image/color"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/sftpx"
+	"github.com/kobri-sh/kobrish/pkg/store"
 )
 
 // Moving between the open servers: tabs in the top bar (a strip over the files
@@ -575,14 +577,20 @@ func (u *UI) serverStrip(gtx C, dark bool) D {
 	return D{Size: image.Pt(gtx.Constraints.Max.X, max(d.Size.Y, h))}
 }
 
-// serverItems is what can be done with an open server.
-func (u *UI) serverItems(s *Session) []MenuItem {
+// serverItems is what can be done with an open server; titled: its name is the
+// menu's title.
+func (u *UI) serverItems(s *Session, titled bool) []MenuItem {
 	var out []MenuItem
 	if s.down() {
 		out = append(out, MenuItem{Icon: icRefresh, Label: i18n.T("sw.reconnect"), Action: s.reopen})
 	}
 	if s.connected() {
 		out = append(out, MenuItem{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.openServices(s) }})
+	}
+	if h, ok := u.data.Host(s.Host.ID); ok && u.proFeatures() {
+		out = append(out, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
+			u.pickCategory(h.Title(), h.Category, func(id string) { u.setCategory(h.ID, id) })
+		}})
 	}
 	if len(u.sessions) > 1 {
 		label := i18n.T("sw.pin")
@@ -591,16 +599,15 @@ func (u *UI) serverItems(s *Session) []MenuItem {
 		}
 		out = append(out, MenuItem{Icon: icPin, Label: label, Selected: s.pinned, Action: func() { s.pinned = !s.pinned }})
 	}
-	if h, ok := u.data.Host(s.Host.ID); ok && u.proFeatures() {
-		out = append(out, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
-			u.pickCategory(h.Title(), h.Category, func(id string) { u.setCategory(h.ID, id) })
-		}})
+	leave := i18n.T("hosts.disconnect")
+	if !titled {
+		leave = i18n.F("sess.disconnect", s.Host.Title())
 	}
-	return append(out, MenuItem{Icon: icPower, Label: i18n.F("sess.disconnect", s.Host.Title()), Danger: true, Action: func() { u.askClose(s) }})
+	return append(out, MenuItem{Icon: icPower, Label: leave, Danger: true, Action: func() { u.askClose(s) }})
 }
 
 func (u *UI) serverMenu(s *Session) {
-	m := &Menu{Title: s.Host.Title(), Subtitle: i18n.Dots(i18n.Keep(s.Host.Label()), sessStateText(s)), Items: u.serverItems(s)}
+	m := &Menu{Title: s.Host.Title(), Subtitle: i18n.Dots(i18n.Keep(s.Host.Label()), sessStateText(s)), Items: u.serverItems(s, true)}
 	u.openModal(m)
 }
 
@@ -624,15 +631,15 @@ type switcher struct {
 	filter int
 	chips  [4]widget.Clickable
 	list   widget.List
-	fold   map[string]bool // by category; nil until the first frame
 	folds  map[string]*widget.Clickable
 	rows   map[swKey]*swRowW
 	cur    swKey // the row Enter opens
 	query  string
 	moved  bool // by the keys: scroll to it
 	ready  bool // the field got the keyboard
+	begun  bool // rows were built once
 
-	reconnect, closeBtn, add widget.Clickable
+	reconnect, closeBtn widget.Clickable
 
 	pick func(storeHost) // what to do with a server, nil = show its files
 }
@@ -673,18 +680,11 @@ func (u *UI) openSwitcher(filter int) {
 		}
 		filter = swAll
 	}
-	sw := newSwitcher(filter)
-	if len(u.sessions) > 20 && u.proFeatures() {
-		for _, c := range u.data.Categories {
-			sw.fold[c.ID] = true
-		}
-		sw.fold[""] = len(u.data.Categories) > 0
-	}
-	u.openModal(sw)
+	u.openModal(newSwitcher(filter))
 }
 
 func newSwitcher(filter int) *switcher {
-	sw := &switcher{field: newField("", true), filter: filter, rows: map[swKey]*swRowW{}, folds: map[string]*widget.Clickable{}, fold: map[string]bool{}}
+	sw := &switcher{field: newField("", true), filter: filter, rows: map[swKey]*swRowW{}, folds: map[string]*widget.Clickable{}}
 	sw.field.Hint = i18n.T("sw.search")
 	return sw
 }
@@ -721,9 +721,22 @@ func (sw *switcher) build(u *UI, busy map[string]bool, counts *[4]int) []swRow {
 	saved := sw.savedRows(u)
 	if len(saved) > 0 && len(rows) > 0 && rows[0].item() {
 		head := swRow{swKey: swKey{sec: secAll}, title: i18n.T("sw.open"), n: len(rows)}
+		if sw.section(u, &head, store.FoldOpen) {
+			rows = nil
+		}
 		rows = append([]swRow{head}, rows...)
 	}
 	return append(rows, saved...)
+}
+
+// section makes head one that folds, and reports whether it is folded. While
+// something is typed, all that is found shows.
+func (sw *switcher) section(u *UI, head *swRow, id string) bool {
+	if strings.TrimSpace(sw.field.Text()) != "" {
+		return false
+	}
+	head.cat, head.can, head.fold = id, true, store.FoldedIn(u.data.Settings.SwitchFolds, id)
+	return head.fold
 }
 
 // savedRows are the servers that aren't open, and the saved folders.
@@ -742,9 +755,14 @@ func (sw *switcher) savedRows(u *UI) []swRow {
 	}
 	pro, names := u.proFeatures(), make(map[string]string, len(u.data.Hosts))
 	var out []swRow
-	section := func(sec int, title string, rows []swRow) {
-		if len(rows) > 0 {
-			out = append(append(out, swRow{swKey: swKey{sec: sec}, title: title, n: len(rows)}), rows...)
+	section := func(sec int, title, fold string, rows []swRow) {
+		if len(rows) == 0 {
+			return
+		}
+		head := swRow{swKey: swKey{sec: sec}, title: title, n: len(rows)}
+		folded := sw.section(u, &head, fold)
+		if out = append(out, head); !folded {
+			out = append(out, rows...)
 		}
 	}
 	var rows []swRow
@@ -761,15 +779,17 @@ func (sw *switcher) savedRows(u *UI) []swRow {
 			rows = append(rows, swRow{swKey: swKey{sec: secSaved, id: h.ID}, title: h.Title(), sub: h.Label()})
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b swRow) int { return strings.Compare(strings.ToLower(a.title), strings.ToLower(b.title)) })
-	section(secSaved, i18n.T("sw.saved"), rows)
+	if len(words) > 0 || !store.FoldedIn(u.data.Settings.SwitchFolds, store.FoldSaved) {
+		slices.SortStableFunc(rows, func(a, b swRow) int { return nameCmp(a.title, b.title) })
+	}
+	section(secSaved, i18n.T("sw.saved"), store.FoldSaved, rows)
 	rows = nil
 	for _, b := range u.data.Bookmarks {
 		if host, ok := names[b.HostID]; ok && pro && match(b.Name, b.Path, host) {
-			rows = append(rows, swRow{swKey: swKey{sec: secPlaces, id: b.ID}, title: host, sub: b.Path})
+			rows = append(rows, swRow{swKey: swKey{sec: secPlaces, id: b.ID}, title: path.Base(b.Path), sub: i18n.Dots(i18n.Keep(b.Path), i18n.Keep(host))})
 		}
 	}
-	section(secPlaces, i18n.T("fold.title"), rows)
+	section(secPlaces, i18n.T("fold.title"), store.FoldFolders, rows)
 	return out
 }
 
@@ -802,17 +822,21 @@ func (sw *switcher) openRows(u *UI, busy map[string]bool, counts *[4]int) []swRo
 		found = append(found, s)
 	}
 	var out []swRow
-	section := func(sec int, title string, list []*Session) {
+	section := func(sec int, title, fold string, list []*Session) {
 		if len(list) == 0 {
 			return
 		}
-		out = append(out, swRow{swKey: swKey{sec: sec}, title: title, n: len(list)})
+		head := swRow{swKey: swKey{sec: sec}, title: title, n: len(list)}
+		folded := fold != "" && sw.section(u, &head, fold)
+		if out = append(out, head); folded {
+			return
+		}
 		for _, s := range list {
 			out = append(out, swRow{swKey: swKey{s: s, sec: sec}})
 		}
 	}
 	if sw.filter == swLost && len(words) == 0 {
-		section(secLost, i18n.T("sw.attention"), found)
+		section(secLost, i18n.T("sw.attention"), "", found)
 		return out
 	}
 	if len(words) > 0 || sw.filter != swAll {
@@ -827,7 +851,7 @@ func (sw *switcher) openRows(u *UI, busy map[string]bool, counts *[4]int) []swRo
 			down = append(down, s)
 		}
 	}
-	section(secLost, i18n.T("sw.attention"), down)
+	section(secLost, i18n.T("sw.attention"), "", down) // always shown
 	if len(found) > 8 {
 		var recent []*Session
 		for _, s := range u.byUse() {
@@ -835,7 +859,7 @@ func (sw *switcher) openRows(u *UI, busy map[string]bool, counts *[4]int) []swRo
 				recent = append(recent, s)
 			}
 		}
-		section(secRecent, i18n.T("sw.recent"), recent)
+		section(secRecent, i18n.T("sw.recent"), store.FoldRecent, recent)
 	}
 	if !byCat {
 		if len(out) == 0 {
@@ -844,7 +868,7 @@ func (sw *switcher) openRows(u *UI, busy map[string]bool, counts *[4]int) []swRo
 			}
 			return out
 		}
-		section(secAll, i18n.T("sw.open"), slices.DeleteFunc(found, (*Session).down))
+		section(secAll, i18n.T("sw.open"), store.FoldOpen, slices.DeleteFunc(found, (*Session).down))
 		return out
 	}
 	groups := map[string][]*Session{}
@@ -856,18 +880,19 @@ func (sw *switcher) openRows(u *UI, busy map[string]bool, counts *[4]int) []swRo
 		if len(groups[id]) == 0 {
 			return
 		}
-		out = append(out, swRow{swKey: swKey{sec: secAll}, title: name, n: len(groups[id]), cat: id, fold: sw.fold[id], can: true})
-		if sw.fold[id] {
+		fold := store.FoldedIn(u.data.Settings.SwitchFolds, id)
+		out = append(out, swRow{swKey: swKey{sec: secAll}, title: name, n: len(groups[id]), cat: id, fold: fold, can: true})
+		if fold {
 			return
 		}
 		for _, s := range groups[id] {
 			out = append(out, swRow{swKey: swKey{s: s, sec: secAll}})
 		}
 	}
+	group("", i18n.T("cat.none"))
 	for _, c := range u.data.SortedCategories() {
 		group(c.ID, c.Name)
 	}
-	group("", i18n.T("cat.none"))
 	return out
 }
 
@@ -933,11 +958,6 @@ func (sw *switcher) Layout(gtx C, u *UI) D {
 		u.modal = nil
 		return D{}
 	}
-	if sw.add.Clicked(gtx) {
-		u.modal = nil
-		u.startNewHost()
-		return D{}
-	}
 	rows, counts, busy, ok := sw.update(gtx, u)
 	if !ok {
 		return D{}
@@ -947,7 +967,7 @@ func (sw *switcher) Layout(gtx C, u *UI) D {
 		size := gtx.Constraints.Max
 		gtx.Constraints = layout.Exact(size)
 		absorb(gtx, size, sw)
-		fill(gtx, image.Rectangle{Max: size}, th.P.Surface)
+		fill(gtx, image.Rectangle{Max: size}, th.P.Bg)
 		return sw.content(gtx, u, rows, counts, busy, true)
 	}
 	return layout.N.Layout(gtx, func(gtx C) D {
@@ -972,7 +992,9 @@ func (sw *switcher) update(gtx C, u *UI) (rows []swRow, counts [4]int, busy map[
 	}
 	for id, c := range sw.folds {
 		if c.Clicked(gtx) {
-			sw.fold[id] = !sw.fold[id]
+			st := &u.data.Settings
+			st.SwitchFolds = u.data.FoldIn(st.SwitchFolds, !store.FoldedIn(st.SwitchFolds, id), id)
+			u.save()
 		}
 	}
 	if sw.reconnect.Clicked(gtx) {
@@ -1014,9 +1036,13 @@ func (sw *switcher) update(gtx C, u *UI) (rows []swRow, counts [4]int, busy map[
 	}
 	busy = u.busyHosts()
 	rows = sw.build(u, busy, &counts)
-	if q := sw.field.Text(); q != sw.query || sw.at(rows) < 0 {
-		sw.query, sw.cur = q, swKey{}
+	// Without a marked row (all is folded) the list stays where it was scrolled to.
+	if q := sw.field.Text(); q != sw.query || !sw.begun || sw.cur.item() && sw.at(rows) < 0 {
+		sw.query, sw.cur, sw.begun = q, swKey{}, true
 		sw.step(rows, 1)
+		if q == "" && len(u.sessions) > 0 && sw.cur.s == nil {
+			sw.cur = swKey{} // the open ones are folded: Enter alone doesn't connect to another
+		}
 		sw.list.Position = layout.Position{BeforeEnd: true}
 	}
 	focus := &sw.field.Editor
@@ -1069,7 +1095,20 @@ func (sw *switcher) content(gtx C, u *UI, rows []swRow, counts [4]int, busy map[
 	return th.Inset(12, 0, 8, 0).Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			rigid(func(gtx C) D {
-				return th.Inset(4, 8, 8, 16).Layout(gtx, func(gtx C) D {
+				in := th.Inset(4, 8, 8, 16)
+				if phone {
+					in = th.Inset(0, 14, 8, 6)
+				}
+				return in.Layout(gtx, func(gtx C) D {
+					if phone {
+						return th.Row(gtx, layout.Middle,
+							rigid(func(gtx C) D {
+								return th.Mirror(gtx, func(gtx C) D { return iconButton(gtx, th, &sw.closeBtn, icBack, th.P.Text) })
+							}),
+							spacerW(4),
+							flexed(1, func(gtx C) D { return sw.field.Layout(gtx, th) }),
+						)
+					}
 					return th.Row(gtx, layout.Middle,
 						flexed(1, func(gtx C) D { return sw.field.Layout(gtx, th) }),
 						spacerW(4),
@@ -1080,8 +1119,8 @@ func (sw *switcher) content(gtx C, u *UI, rows []swRow, counts [4]int, busy map[
 				})
 			}),
 			rigid(func(gtx C) D {
-				if len(u.sessions) == 0 {
-					return D{}
+				if sw.filter == swAll && counts[swLost]+counts[swXfer]+counts[swTerm] == 0 {
+					return D{} // nothing to choose from
 				}
 				return sw.chipRow(gtx, th, counts)
 			}),
@@ -1091,7 +1130,11 @@ func (sw *switcher) content(gtx C, u *UI, rows []swRow, counts [4]int, busy map[
 				}
 				gtx.Constraints.Min = gtx.Constraints.Max
 				return th.List(gtx, &sw.list, len(rows), func(gtx C, i int) D {
-					return th.Inset(0, 8, 0, 8).Layout(gtx, func(gtx C) D {
+					in := th.Inset(0, 8, 0, 8)
+					if phone && rows[i].item() {
+						in = th.Inset(4, 14, 4, 14)
+					}
+					return in.Layout(gtx, func(gtx C) D {
 						switch r := rows[i]; {
 						case !r.item():
 							return sw.head(gtx, th, r)
@@ -1103,15 +1146,14 @@ func (sw *switcher) content(gtx C, u *UI, rows []swRow, counts [4]int, busy map[
 				})
 			}),
 			rigid(func(gtx C) D {
+				if phone || u.mobile() {
+					return D{}
+				}
 				return th.Inset(6, 12, 0, 20).Layout(gtx, func(gtx C) D {
 					return th.Row(gtx, layout.Middle,
 						flexed(1, func(gtx C) D {
-							if phone || u.mobile() {
-								return D{Size: image.Pt(gtx.Constraints.Max.X, 0)}
-							}
 							return Fill(gtx, func(gtx C) D { return th.Text(gtx, 12, i18n.T("sw.keys"), th.P.TextMuted, false) })
 						}),
-						rigid(func(gtx C) D { return smallButton(gtx, th, &sw.add, icAdd, i18n.T("hosts.add"), th.P.Primary) }),
 					)
 				})
 			}),
@@ -1154,6 +1196,17 @@ func (sw *switcher) head(gtx C, th *Theme, r swRow) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return th.Inset(10, 12, 6, 12).Layout(gtx, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
+				rigid(func(gtx C) D { // where the home page has it
+					if !r.can {
+						return D{}
+					}
+					return th.Inset(0, 4, 0, 0).Layout(gtx, func(gtx C) D {
+						if r.fold {
+							return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
+						}
+						return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
+					})
+				}),
 				flexed(1, func(gtx C) D {
 					c := th.P.TextSec
 					if r.sec == secLost {
@@ -1170,16 +1223,6 @@ func (sw *switcher) head(gtx C, th *Theme, r swRow) D {
 					})
 				}),
 				rigid(func(gtx C) D { return th.Text(gtx, 13, itoa(r.n), th.P.TextMuted, false) }),
-				rigid(func(gtx C) D {
-					if !r.can {
-						return D{}
-					}
-					ic := Icon(icExpand)
-					if r.fold {
-						ic = rtlMirror{icChevron}
-					}
-					return drawIcon(gtx, ic, 18, th.P.TextMuted)
-				}),
 			)
 		})
 	}
@@ -1195,6 +1238,9 @@ func (sw *switcher) head(gtx C, th *Theme, r swRow) D {
 }
 
 func (sw *switcher) server(gtx C, u *UI, k swKey, busy map[string]bool) D {
+	if u.class == compact {
+		return sw.openCard(gtx, u, k, busy)
+	}
 	th, s, w := u.th, k.s, sw.row(k)
 	critical := u.critical(s)
 	h := sw.rowH(gtx, u)
@@ -1214,14 +1260,14 @@ func (sw *switcher) server(gtx C, u *UI, k swKey, busy map[string]bool) D {
 		}
 		return th.Inset(0, 4, 0, 12).Layout(gtx, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
-				rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 9) }),
+				rigid(swTile(th, false, 28)),
 				spacerW(10),
 				flexed(1, func(gtx C) D {
 					c := th.P.Text
 					if critical {
 						c = th.P.Danger
 					}
-					return sw.names(gtx, u, s.Host.Title(), s.Host.Label(), c, s == u.active, critical)
+					return sw.names(gtx, u, s.Host.Title(), s.Host.Label(), c, true, critical)
 				}),
 				rigid(func(gtx C) D {
 					txt, c := "", th.P.TextMuted
@@ -1238,13 +1284,14 @@ func (sw *switcher) server(gtx C, u *UI, k swKey, busy map[string]bool) D {
 					case len(s.Terms) > 0:
 						txt = i18n.Plural("sw.terms", len(s.Terms))
 					}
-					return th.Inset(0, 6, 0, 8).Layout(gtx, func(gtx C) D { return th.Text(gtx, 12, txt, c, false) })
+					return th.Inset(0, 8, 0, 8).Layout(gtx, func(gtx C) D { return th.Text(gtx, 12, txt, c, false) })
 				}),
+				rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 9) }),
 				rigid(func(gtx C) D {
 					if !s.transferring(busy) {
 						return D{}
 					}
-					return drawIcon(gtx, icSwap, 16, th.P.Primary)
+					return th.Inset(0, 0, 0, 6).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icSwap, 16, th.P.Primary) })
 				}),
 				rigid(func(gtx C) D {
 					return tipButton(gtx, th, &w.cls, icClose, 16, 40, th.P.TextMuted, i18n.T("hosts.disconnect"))
@@ -1267,9 +1314,6 @@ func (sw *switcher) rowH(gtx C, u *UI) int {
 // names is a server and its address: under it on phones, else at the end.
 func (sw *switcher) names(gtx C, u *UI, title, sub string, c color.NRGBA, bold, critical bool) D {
 	th := u.th
-	if _, port, ok := strings.Cut(sub, "@"+title); ok && (port == "" || port[0] == ':') {
-		title, sub = sub, "" // a server without a name
-	}
 	name := func(gtx C) D {
 		return th.Row(gtx, layout.Middle,
 			rigid(func(gtx C) D { return th.Text(gtx, 14, i18n.Keep(title), c, bold) }),
@@ -1295,12 +1339,86 @@ func (sw *switcher) names(gtx C, u *UI, title, sub string, c color.NRGBA, bold, 
 	)
 }
 
+// swTile is the icon of a server or folder, as on the home page.
+func swTile(th *Theme, folder bool, dp unit.Dp) layout.Widget {
+	return func(gtx C) D {
+		s := gtx.Dp(dp)
+		gtx.Constraints = layout.Exact(image.Pt(s, s))
+		if folder {
+			return layout.Center.Layout(gtx, func(gtx C) D { return fileIcon(gtx, th, sftpx.KindFolder, dp*3/4) })
+		}
+		fillRRect(gtx, image.Rect(0, 0, s, s), gtx.Dp(dp*3/10), th.P.PrimarySoft)
+		return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, icServer, dp*11/20, th.P.Primary) })
+	}
+}
+
+// swCard is a row on a phone: the card of the home page.
+func swCard(gtx C, th *Theme, click *widget.Clickable, tile layout.Widget, title, sub string, c color.NRGBA, critical bool, end layout.Widget) D {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return pressable(gtx, th, click, 16, func(gtx C) D {
+		return card(gtx, th, func(gtx C) D {
+			return th.Inset(12, 4, 12, 14).Layout(gtx, func(gtx C) D {
+				return th.Row(gtx, layout.Middle,
+					rigid(tile), spacerW(12),
+					flexed(1, func(gtx C) D {
+						return th.Col(gtx,
+							rigid(func(gtx C) D {
+								return th.Row(gtx, layout.Middle,
+									rigid(func(gtx C) D { return th.Text(gtx, 16, i18n.Keep(title), c, true) }),
+									rigid(func(gtx C) D { return criticalMark(gtx, th, critical) }),
+								)
+							}),
+							spacerH(2),
+							rigid(func(gtx C) D { return th.Text(gtx, 13, sub, th.P.TextSec, false) }),
+						)
+					}),
+					rigid(func(gtx C) D {
+						if end == nil {
+							return D{Size: image.Pt(gtx.Dp(8), 0)}
+						}
+						return end(gtx)
+					}),
+				)
+			})
+		})
+	})
+}
+
+func (sw *switcher) openCard(gtx C, u *UI, k swKey, busy map[string]bool) D {
+	th, s, w := u.th, k.s, sw.row(k)
+	critical, c := u.critical(s), u.th.P.Text
+	if critical {
+		c = th.P.Danger
+	}
+	sub := i18n.Keep(s.Host.Label())
+	switch { // the green dot says connected
+	case s.waiting():
+		sub = i18n.Dots(i18n.T("sw.silent"), sub)
+	case s.State != sConnected:
+		sub = i18n.Dots(sessStateText(s), sub)
+	}
+	return swCard(gtx, th, &w.sel, swTile(th, false, 40), s.Host.Title(), sub, c, critical, func(gtx C) D {
+		return th.Row(gtx, layout.Middle,
+			rigid(func(gtx C) D {
+				if !s.transferring(busy) {
+					return D{}
+				}
+				return th.Inset(0, 8, 0, 0).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icSwap, 16, th.P.Primary) })
+			}),
+			rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 9) }),
+			rigid(func(gtx C) D {
+				return tipButton(gtx, th, &w.cls, icClose, 18, 44, th.P.TextMuted, i18n.T("hosts.disconnect"))
+			}),
+		)
+	})
+}
+
 // saved is the row of a server that isn't open, or of a favorite folder.
 func (sw *switcher) saved(gtx C, u *UI, r swRow) D {
 	th, w := u.th, sw.row(r.swKey)
-	ic, c := Icon(icServer), th.P.TextMuted
-	if r.sec == secPlaces {
-		ic, c = icFolder, th.P.Folder
+	folder := r.sec == secPlaces
+	if u.class == compact {
+		return swCard(gtx, th, &w.sel, swTile(th, folder, 40), r.title, r.sub, th.P.Text, false, nil)
 	}
 	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, sw.rowH(gtx, u)))
 	return pressable(gtx, th, &w.sel, 10, func(gtx C) D {
@@ -1309,9 +1427,9 @@ func (sw *switcher) saved(gtx C, u *UI, r swRow) D {
 		}
 		return th.Inset(0, 14, 0, 8).Layout(gtx, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
-				rigid(func(gtx C) D { return drawIcon(gtx, ic, 18, c) }),
-				spacerW(8),
-				flexed(1, func(gtx C) D { return sw.names(gtx, u, r.title, r.sub, th.P.Text, false, false) }),
+				rigid(swTile(th, folder, 28)),
+				spacerW(10),
+				flexed(1, func(gtx C) D { return sw.names(gtx, u, r.title, r.sub, th.P.Text, true, false) }),
 			)
 		})
 	})

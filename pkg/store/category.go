@@ -107,30 +107,78 @@ func (d *Data) MoveCategory(id string, by int) {
 	d.Categories = list
 }
 
-// NoCategory stands for the servers without a category in Settings.FoldedCats.
+// PlaceHosts gives the servers ids, which are shown together, that order.
+func (d *Data) PlaceHosts(ids []string) {
+	place := make(map[string]int, len(ids))
+	for i, id := range ids {
+		place[id] = i + 1
+	}
+	d.Hosts = slices.Clone(d.Hosts) // loops over the old list go on
+	for i := range d.Hosts {
+		if p := place[d.Hosts[i].ID]; p > 0 {
+			d.Hosts[i].Order = p
+		}
+	}
+}
+
+// NoCategory stands for the servers without a category in Settings.HomeFolds.
 const NoCategory = "none"
+
+// The sections of the search that aren't categories, in Settings.SwitchFolds.
+const (
+	FoldOpen    = "@open"
+	FoldRecent  = "@recent"
+	FoldSaved   = "@saved"
+	FoldFolders = "@folders"
+)
 
 func foldID(id string) string { return cmp.Or(id, NoCategory) }
 
-// Folded reports whether the servers of a category ("" = those without one)
-// are hidden on this device.
-func (d *Data) Folded(id string) bool { return slices.Contains(d.Settings.FoldedCats, foldID(id)) }
+// FoldedIn reports whether the category id ("" = the servers without one) is
+// folded in folds, one of the maps in Settings. All are until the user unfolds
+// them (decided 2026-12-30).
+func FoldedIn(folds map[string]bool, id string) bool {
+	v, set := folds[foldID(id)]
+	return v || !set
+}
 
-// Fold hides or shows the servers of categories ("" = those without one).
+// Folded reports whether the home page hides the servers of a category.
+func (d *Data) Folded(id string) bool { return FoldedIn(d.Settings.HomeFolds, id) }
+
+// Fold hides or shows the servers of categories on the home page.
 func (d *Data) Fold(fold bool, ids ...string) {
+	d.Settings.HomeFolds = d.FoldIn(d.Settings.HomeFolds, fold, ids...)
+}
+
+// FoldIn returns folds with categories folded or not. The old map stays as it is.
+func (d *Data) FoldIn(folds map[string]bool, fold bool, ids ...string) map[string]bool {
+	out := map[string]bool{}
+	for id, v := range folds {
+		if _, known := d.Category(id); known || id == NoCategory || strings.HasPrefix(id, "@") { // one deleted on another device goes too
+			out[id] = v
+		}
+	}
+	for _, id := range ids {
+		out[foldID(id)] = fold
+	}
+	return out
+}
+
+// NetworkOpen reports whether the Gateways page shows what is in a network.
+func (d *Data) NetworkOpen(id string) bool { return slices.Contains(d.Settings.OpenNetworks, id) }
+
+// OpenNetwork shows what is in a network, or not.
+func (d *Data) OpenNetwork(id string, open bool) {
 	var out []string
-	for _, id := range d.Settings.FoldedCats {
-		_, known := d.Category(id) // one deleted on another device goes too
-		if (known || id == NoCategory) && !slices.ContainsFunc(ids, func(x string) bool { return foldID(x) == id }) {
-			out = append(out, id)
+	for _, x := range d.Settings.OpenNetworks {
+		if _, known := d.Network(x); known && x != id {
+			out = append(out, x)
 		}
 	}
-	if fold {
-		for _, id := range ids {
-			out = append(out, foldID(id))
-		}
+	if open {
+		out = append(out, id)
 	}
-	d.Settings.FoldedCats = out
+	d.Settings.OpenNetworks = out
 }
 
 // FoldersOpen reports whether the home page lists the saved folders of a server.
@@ -152,11 +200,10 @@ func (d *Data) OpenFolders(host string, open bool) {
 
 // DeleteCategory removes a category. Its servers stay, without one.
 func (d *Data) DeleteCategory(id string) {
-	d.Fold(false, id)
 	d.Categories = filter(d.Categories, func(c Category) bool { return c.ID != id })
 	for i := range d.Hosts {
 		if d.Hosts[i].Category == id {
-			d.Hosts[i].Category = ""
+			d.Hosts[i].Category, d.Hosts[i].Order = "", 0
 		}
 	}
 }

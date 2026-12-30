@@ -22,8 +22,8 @@ import (
 // categories and any number of connections. The free trial is for sync only.
 func (u *UI) proFeatures() bool { return u.plat.ProState == nil || u.plat.ProState().Bought }
 
-// catGroup is a category with the servers to show in it; the last group has
-// no category.
+// catGroup is a category with the servers to show in it; the first group may be
+// that of the servers without one.
 type catGroup struct {
 	store.Category
 	hosts []store.Host
@@ -63,8 +63,8 @@ func (u *UI) groupHosts(hosts []store.Host, empty bool) []catGroup {
 	if !empty {
 		out = slices.DeleteFunc(out, func(g catGroup) bool { return len(g.hosts) == 0 })
 	}
-	if len(rest.hosts) > 0 {
-		out = append(out, rest)
+	if len(rest.hosts) > 0 { // "General" is the first (decided)
+		out = append([]catGroup{rest}, out...)
 	}
 	return out
 }
@@ -84,7 +84,10 @@ func (c *catState) groupItems(u *UI, groups []catGroup, fold bool, row func(gtx 
 	sel := &u.hostSel
 	sel.all, sel.order = sel.all[:0], sel.order[:0]
 	var out []layout.Widget
-	if fold && (len(groups) > 1 || u.proFeatures()) {
+	drag := &u.home.drag
+	drag.keys = drag.keys[:0]
+	key := func(k dragKey) { drag.keys = append(drag.keys, dragRow{k, len(out)}) }
+	if fold && (len(groups) > 1 || u.proFeatures() || u.class == compact) {
 		out = append(out, func(gtx C) D { return c.topRow(gtx, u, groups) })
 	}
 	for _, g := range groups {
@@ -97,13 +100,19 @@ func (c *catState) groupItems(u *UI, groups []catGroup, fold bool, row func(gtx 
 				r = &catRowW{}
 				c.rows[g.ID] = r
 			}
+			if fold && g.ID != "" {
+				key(dragKey{cat: g.ID})
+			}
 			out = append(out, func(gtx C) D { return c.header(gtx, u, r, g, groups, on, fold) })
-			if fold && u.data.Folded(g.ID) {
+			if fold && u.folded(g.ID) {
 				continue
 			}
 		}
 		for _, h := range g.hosts {
 			sel.order = append(sel.order, h.ID)
+			if fold {
+				key(dragKey{host: h.ID, in: g.ID, fav: h.Favorite})
+			}
 			out = append(out, func(gtx C) D {
 				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return row(gtx, h) })
 			})
@@ -113,23 +122,15 @@ func (c *catState) groupItems(u *UI, groups []catGroup, fold bool, row func(gtx 
 }
 
 // topRow is the line above the groups: hide or show the servers of all of them,
-// and beside it "New category". It lines up with the headers below.
+// and beside it "New category". It lines up with the headers below. On a phone,
+// which has no bar at the side, "Add servers" is there too, in a line above.
 func (c *catState) topRow(gtx C, u *UI, groups []catGroup) D {
 	th := u.th
-	action := func(click *widget.Clickable, ic Icon, label string) layout.FlexChild {
-		return rigid(func(gtx C) D {
-			return pressable(gtx, th, click, 10, func(gtx C) D {
-				return th.Inset(8, 8, 8, 0).Layout(gtx, func(gtx C) D {
-					return th.Row(gtx, layout.Middle,
-						rigid(func(gtx C) D { return drawIcon(gtx, ic, 22, th.P.Primary) }),
-						spacerW(4),
-						rigid(func(gtx C) D { return th.Text(gtx, 14, label, th.P.Primary, true) }),
-					)
-				})
-			})
-		})
+	phone := u.class == compact
+	var row, add []layout.FlexChild
+	if phone {
+		add = append(add, rigid(func(gtx C) D { return listAction(gtx, th, &u.home.addBtn, icAdd, i18n.T("hosts.add")) }), spacerW(12))
 	}
-	var row []layout.FlexChild
 	if len(groups) > 1 {
 		var ids []string
 		all := true
@@ -141,22 +142,54 @@ func (c *catState) topRow(gtx C, u *UI, groups []catGroup) D {
 			u.data.Fold(!all, ids...)
 			u.save()
 		}
-		if all {
-			row = append(row, action(&c.foldAll, icUnfoldAll, i18n.T("cat.unfoldall")), spacerW(12))
-		} else {
-			row = append(row, action(&c.foldAll, icFoldAll, i18n.T("cat.foldall")), spacerW(12))
-		}
+		row = append(row, rigid(func(gtx C) D { return foldAllButton(gtx, th, &c.foldAll, all) }), spacerW(12))
 	}
 	if u.proFeatures() {
 		if c.add.Clicked(gtx) {
 			u.newCategory(nil)
 		}
-		row = append(row, action(&c.add, icAdd, i18n.T("cat.new")))
+		btn := rigid(func(gtx C) D { return listAction(gtx, th, &c.add, icAdd, i18n.T("cat.new")) })
+		if phone {
+			add = append(add, btn)
+		} else {
+			row = append(row, btn)
+		}
 	}
 	return th.Start().Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min = image.Point{}
-		return th.Row(gtx, layout.Middle, row...)
+		return th.Col(gtx,
+			rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, add...) }),
+			rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, row...) }),
+		)
 	})
+}
+
+// listAction is a small button above a list, in line with its headers.
+func listAction(gtx C, th *Theme, click *widget.Clickable, ic Icon, label string) D {
+	return pressable(gtx, th, click, 10, func(gtx C) D {
+		return th.Inset(8, 8, 8, 0).Layout(gtx, func(gtx C) D {
+			return th.Row(gtx, layout.Middle,
+				rigid(func(gtx C) D { return drawIcon(gtx, ic, 22, th.P.Primary) }),
+				spacerW(4),
+				rigid(func(gtx C) D { return th.Text(gtx, 14, label, th.P.Primary, true) }),
+			)
+		})
+	})
+}
+
+// foldAllButton hides the servers of all categories, or shows them if all are hidden.
+func foldAllButton(gtx C, th *Theme, click *widget.Clickable, all bool) D {
+	if all {
+		return listAction(gtx, th, click, icUnfoldAll, i18n.T("cat.unfoldall"))
+	}
+	return listAction(gtx, th, click, icFoldAll, i18n.T("cat.foldall"))
+}
+
+// folded reports whether the home page hides the servers of a category. While
+// one is dragged only their names are there.
+func (u *UI) folded(cat string) bool {
+	d := &u.home.drag
+	return d.moving.cat != "" && !d.dropped || u.data.Folded(cat)
 }
 
 // header is the row above a group; on has the servers that are connected.
@@ -189,7 +222,7 @@ func (c *catState) header(gtx C, u *UI, r *catRowW, g catGroup, groups []catGrou
 					switch {
 					case !fold:
 						return D{}
-					case u.data.Folded(g.ID):
+					case u.folded(g.ID):
 						return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
 					}
 					return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
@@ -248,7 +281,6 @@ func (c *catState) footer(gtx C, u *UI) D {
 func (u *UI) categoryMenu(c store.Category, groups []catGroup) {
 	c.Name = u.categoryLabel(c.ID)
 	m := &Menu{Title: c.Name}
-	var all []store.Host
 	var off []store.Host // in the category and not connected
 	var open []*Session  // those with a tab, connected or not
 	for _, s := range u.sessions {
@@ -260,7 +292,6 @@ func (u *UI) categoryMenu(c store.Category, groups []catGroup) {
 		if h.Category != c.ID {
 			continue
 		}
-		all = append(all, h)
 		if u.liveSession(h.ID) == nil {
 			off = append(off, h)
 		}
@@ -268,48 +299,49 @@ func (u *UI) categoryMenu(c store.Category, groups []catGroup) {
 	if len(off) > 0 {
 		m.Items = append(m.Items, MenuItem{Icon: icLink, Label: i18n.F("cat.connectall", len(off)), Action: func() { u.connectAll(off) }})
 	}
-	if len(open) > 0 {
-		m.Items = append(m.Items, MenuItem{Icon: icPower, Label: i18n.F("cat.disconnectall", len(open)), Action: func() { u.askCloseAll(open) }})
+	named := c.ID != "" // General can't be renamed, moved or deleted
+	at := slices.IndexFunc(groups, func(g catGroup) bool { return g.ID == c.ID })
+	full := at >= 0 && len(groups[at].hosts) > 0
+	if named {
+		m.Items = append(m.Items, MenuItem{Icon: icRename, Label: i18n.T("action.rename"), Action: func() {
+			u.categoryName(i18n.T("cat.rename"), c.Name, i18n.T("action.rename"), c.ID, func(name string) {
+				u.data.RenameCategory(c.ID, name)
+				u.save()
+			})
+		}})
 	}
-	if len(all) > 1 {
-		m.Items = append(m.Items, u.severalItems(all)...)
+	if full {
+		m.Items = append(m.Items, MenuItem{Icon: icVia, Label: i18n.T("via.menu"), Action: func() { u.categoryVia(c) }})
 	}
-	if len(all) < len(u.data.Hosts) {
-		m.Items = append(m.Items, MenuItem{Icon: icAdd, Label: i18n.T("cat.addservers"), Action: func() { u.addToCategory(c) }})
+	if named {
+		list := u.data.SortedCategories()
+		place := func(id string) int { return slices.IndexFunc(list, func(x store.Category) bool { return x.ID == id }) }
+		move := func(by int) func() { return func() { u.data.MoveCategory(c.ID, by); u.save() } }
+		if u.mobile() && at > 0 && groups[at-1].ID != "" { // a mouse drags them
+			m.Items = append(m.Items, MenuItem{Icon: icUp, Label: i18n.T("cat.up"), Action: move(place(groups[at-1].ID) - place(c.ID))})
+		}
+		if u.mobile() && at >= 0 && at < len(groups)-1 {
+			m.Items = append(m.Items, MenuItem{Icon: icDown, Label: i18n.T("cat.down"), Action: move(place(groups[at+1].ID) - place(c.ID))})
+		}
 	}
-	if i := slices.IndexFunc(groups, func(g catGroup) bool { return g.ID == c.ID }); i >= 0 && len(groups[i].hosts) > 0 {
+	if full {
 		m.Items = append(m.Items, MenuItem{Icon: icSelectAll, Label: i18n.T("cat.select"), Action: func() {
-			for _, h := range groups[i].hosts {
+			for _, h := range groups[at].hosts {
 				u.hostSel.set(true, h.ID)
 			}
 		}})
 	}
-	if c.ID == "" {
-		u.openModal(m)
-		return
+	if len(open) > 0 {
+		m.Items = append(m.Items, MenuItem{Icon: icPower, Label: i18n.F("cat.disconnectall", len(open)), Danger: true, Action: func() { u.askCloseAll(open) }})
 	}
-	m.Items = append(m.Items, MenuItem{Icon: icRename, Label: i18n.T("action.rename"), Action: func() {
-		u.categoryName(i18n.T("cat.rename"), c.Name, i18n.T("action.rename"), c.ID, func(name string) {
-			u.data.RenameCategory(c.ID, name)
-			u.save()
-		})
-	}})
-	list := u.data.SortedCategories()
-	place := func(id string) int { return slices.IndexFunc(list, func(x store.Category) bool { return x.ID == id }) }
-	at := slices.IndexFunc(groups, func(g catGroup) bool { return g.ID == c.ID })
-	move := func(by int) func() { return func() { u.data.MoveCategory(c.ID, by); u.save() } }
-	if at > 0 {
-		m.Items = append(m.Items, MenuItem{Icon: icUp, Label: i18n.T("cat.up"), Action: move(place(groups[at-1].ID) - place(c.ID))})
+	if named {
+		m.Items = append(m.Items, MenuItem{Icon: icDelete, Label: i18n.T("action.delete"), Danger: true, Action: func() {
+			u.confirm(i18n.T("cat.delete"), i18n.F("cat.deletemsg", c.Name), i18n.T("action.delete"), true, func() {
+				u.data.DeleteCategory(c.ID)
+				u.save()
+			})
+		}})
 	}
-	if at >= 0 && at < len(groups)-1 && groups[at+1].ID != "" {
-		m.Items = append(m.Items, MenuItem{Icon: icDown, Label: i18n.T("cat.down"), Action: move(place(groups[at+1].ID) - place(c.ID))})
-	}
-	m.Items = append(m.Items, MenuItem{Icon: icDelete, Label: i18n.T("action.delete"), Danger: true, Action: func() {
-		u.confirm(i18n.T("cat.delete"), i18n.F("cat.deletemsg", c.Name), i18n.T("action.delete"), true, func() {
-			u.data.DeleteCategory(c.ID)
-			u.save()
-		})
-	}})
 	u.openModal(m)
 }
 
@@ -332,73 +364,23 @@ func (u *UI) connectMany(hosts []store.Host) {
 	u.active = cmp.Or(before, first) // not the last one, which connect leaves
 }
 
-// addToCategory picks servers from elsewhere to move into c.
-func (u *UI) addToCategory(c store.Category) {
-	type row struct {
-		h          store.Host
-		click, box widget.Clickable
-		on         bool
-	}
-	var rows []*row
-	for _, h := range u.data.Hosts {
-		if h.Category != c.ID {
-			rows = append(rows, &row{h: h})
-		}
-	}
-	slices.SortStableFunc(rows, func(a, b *row) int {
-		return strings.Compare(strings.ToLower(a.h.Title()), strings.ToLower(b.h.Title()))
-	})
-	list := widget.List{List: layout.List{Axis: layout.Vertical}}
-	d := &Dialog{Title: i18n.F("cat.addto", c.Name), Icon: icLabel}
-	d.Body = func(gtx C) D {
-		th := u.th
-		// A list of its own, so that only the rows on screen are drawn.
-		rowH := gtx.Dp(56)
-		gtx.Constraints.Max.Y = min(rowH*len(rows), max(rowH*2, u.size.Y-gtx.Dp(260)))
-		return th.List(gtx, &list, len(rows), func(gtx C, i int) D {
-			r := rows[i]
-			if a, b := r.click.Clicked(gtx), r.box.Clicked(gtx); a || b {
-				r.on = !r.on
-			}
-			return pressable(gtx, th, &r.click, 10, func(gtx C) D {
-				gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = rowH, rowH
-				return th.Row(gtx, layout.Middle,
-					rigid(func(gtx C) D { return checkbox(gtx, th, &r.box, r.on) }),
-					spacerW(6),
-					flexed(1, func(gtx C) D {
-						gtx.Constraints.Min.Y = 0 // centred beside the box
-						return Fill(gtx, func(gtx C) D {
-							return th.Col(gtx,
-								rigid(func(gtx C) D { return th.Text(gtx, 15, r.h.Title(), th.P.Text, false) }),
-								rigid(func(gtx C) D { return th.Text(gtx, 12, u.categoryLabel(r.h.Category), th.P.TextMuted, false) }),
-							)
-						})
-					}),
-				)
-			})
-		})
-	}
-	d.Buttons = []DialogBtn{
-		{Label: i18n.T("action.cancel"), Kind: btnText},
-		{Label: i18n.T("cat.add"), Kind: btnFilled, Action: func(*Dialog) bool {
-			for _, r := range rows {
-				if r.on {
-					u.setCategory(r.h.ID, c.ID)
-				}
-			}
-			return true
-		}},
-	}
-	u.openModal(d)
-}
-
 // categoryName asks for a name that no other category than id has.
 func (u *UI) categoryName(title, name, ok, id string, then func(string)) {
+	u.nameDialog(title, name, ok, icLabel, func(name string) string {
+		if c, taken := u.data.CategoryNamed(name); taken && c.ID != id {
+			return i18n.T("cat.taken")
+		}
+		return ""
+	}, then)
+}
+
+// nameDialog asks for a name; wrong says what is the matter with one.
+func (u *UI) nameDialog(title, name, ok string, ic Icon, wrong func(string) string, then func(string)) {
 	f := newField(i18n.T("cat.name"), true)
 	f.Editor.MaxLen = 40
 	f.Editor.SetText(name)
 	f.Editor.SetCaret(len([]rune(name)), 0) // all selected: typing replaces it
-	u.openModal(&Dialog{Title: title, Icon: icLabel, Fields: []*Field{f}, Buttons: []DialogBtn{
+	u.openModal(&Dialog{Title: title, Icon: ic, Fields: []*Field{f}, Buttons: []DialogBtn{
 		{Label: i18n.T("action.cancel"), Kind: btnText},
 		{Label: ok, Kind: btnFilled, Action: func(*Dialog) bool {
 			name := strings.Join(strings.Fields(f.Text()), " ")
@@ -406,8 +388,7 @@ func (u *UI) categoryName(title, name, ok, id string, then func(string)) {
 				f.Err = i18n.T("err.required")
 				return false
 			}
-			if c, taken := u.data.CategoryNamed(name); taken && c.ID != id {
-				f.Err = i18n.T("cat.taken")
+			if f.Err = wrong(name); f.Err != "" {
 				return false
 			}
 			then(name)
@@ -435,8 +416,26 @@ func (u *UI) pickCategory(title, cur string, pick func(id string)) {
 	if _, ok := u.data.Category(cur); !ok && cur != mixedCategories {
 		cur = ""
 	}
+	cats := append([]store.Category{{Name: i18n.T("cat.none")}}, u.data.SortedCategories()...)
+	if len(cats) > fewPicks {
+		all := []pickItem{{newItem, i18n.T("cat.new"), ""}}
+		for _, c := range cats {
+			all = append(all, pickItem{cmp.Or(c.ID, store.NoCategory), c.Name, ""})
+		}
+		u.pickOne(pickCategories, icLabel, i18n.T("cat.title"), i18n.Keep(title), cmp.Or(cur, store.NoCategory), all, func(id string) {
+			switch id {
+			case newItem:
+				u.newCategory(pick)
+			case store.NoCategory:
+				pick("")
+			default:
+				pick(id)
+			}
+		})
+		return
+	}
 	m := &Menu{Title: i18n.T("cat.title"), Subtitle: title}
-	for _, c := range append(u.data.SortedCategories(), store.Category{Name: i18n.T("cat.none")}) {
+	for _, c := range cats {
 		it := MenuItem{Icon: icLabel, Label: c.Name, Selected: c.ID == cur, Action: func() { pick(c.ID) }}
 		if it.Selected {
 			it.Trail = dotIcon{}

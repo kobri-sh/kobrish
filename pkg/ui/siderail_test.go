@@ -100,7 +100,7 @@ func TestNoServerOpen(t *testing.T) {
 	}
 	// A narrow window has the files and the terminal on pages of their own.
 	e.frame(900, 700)
-	if n := len(u.railItems()); n != 8 {
+	if n := len(u.railItems()); n != 9 {
 		t.Errorf("%d items", n)
 	}
 }
@@ -329,7 +329,7 @@ func TestSelectedThenFiltered(t *testing.T) {
 func TestArrowToHome(t *testing.T) {
 	e, u := openEnv(t)
 	for _, w := range []int{1280, 800} {
-		for page, bar := range map[Page]*appBarState{PageKeys: &u.keysScr.bar, PageTunnels: &u.tunScr.bar,
+		for page, bar := range map[Page]*appBarState{PageKeys: &u.keysScr.bar, PageTunnels: &u.tunScr.bar, PageGateways: &u.gwScr.bar,
 			PageTransfers: &u.xferScr.bar, PageSettings: &u.setScr.bar, PageHostEdit: &u.hostEdit.bar} {
 			u.navigateRoot(PageHome)
 			if page == PageHostEdit {

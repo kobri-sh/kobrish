@@ -36,13 +36,41 @@ func (u *UI) savedFolders(b *Browser) {
 		return
 	}
 	id := b.sess.Host.ID
+	folders := u.data.Folders(id)
+	open := func(dir string) {
+		b.open(dir)
+		b.sess.termTo(dir)
+	}
+	if len(folders) > fewPicks {
+		var all []pickItem
+		save := u.saveFolderItem(b, b.Path)
+		if b.Path != "" {
+			all = append(all, pickItem{newItem, save.Label, i18n.Keep(b.Path)})
+		}
+		cur := ""
+		for _, f := range folders {
+			all = append(all, pickItem{f.ID, path.Base(f.Path), f.Path})
+			if f.Path == b.Path {
+				cur = f.ID
+			}
+		}
+		u.pickOne(pickFolders, icFolder, i18n.T("fold.title"), i18n.Keep(b.sess.Host.Title()), cur, all, func(id string) {
+			if id == newItem {
+				save.Action()
+				return
+			}
+			for _, f := range folders {
+				if f.ID == id {
+					open(f.Path)
+				}
+			}
+		})
+		return
+	}
 	m := &Menu{Title: i18n.T("fold.title"), Subtitle: i18n.Keep(b.sess.Host.Title())}
-	for _, f := range u.data.Folders(id) {
+	for _, f := range folders {
 		m.Items = append(m.Items, MenuItem{Icon: icFolder, Label: i18n.Keep(pathEnd(f.Path)), Selected: f.Path == b.Path,
-			Action: func() {
-				b.open(f.Path)
-				b.sess.termTo(f.Path)
-			}})
+			Action: func() { open(f.Path) }})
 	}
 	if b.Path != "" {
 		m.Items = append(m.Items, u.saveFolderItem(b, b.Path))
@@ -151,13 +179,21 @@ func (d *folderDrag) events(gtx C, u *UI) {
 // place moves the dragged folder in folders, whose rows are h high, and returns
 // its index and where it is drawn; -1 without one.
 func (d *folderDrag) place(gtx C, u *UI, folders []store.Bookmark, h int) (at, y int) {
+	return placeRow(gtx, d, folders, func(b store.Bookmark) string { return b.ID }, h, func(id string, to int) {
+		u.data.MoveBookmark(id, to)
+		u.save()
+	})
+}
+
+// placeRow is place for the rows of any list; move is called with a dropped one's new place.
+func placeRow[T any](gtx C, d *folderDrag, folders []T, id func(T) string, h int, move func(id string, to int)) (at, y int) {
 	if m := d.pos - d.start; d.down && d.moving == "" && max(m, -m) >= float32(gtx.Dp(6)) {
 		if i := int(d.start) / h; i >= 0 && i < len(folders) {
-			d.moving, d.at = folders[i].ID, d.start-float32(i*h)
+			d.moving, d.at = id(folders[i]), d.start-float32(i*h)
 			gtx.Execute(pointer.GrabCmd{Tag: &d.tag, ID: d.id}) // no click
 		}
 	}
-	from := slices.IndexFunc(folders, func(b store.Bookmark) bool { return b.ID == d.moving })
+	from := slices.IndexFunc(folders, func(x T) bool { return id(x) == d.moving })
 	if from < 0 {
 		if d.dropped {
 			*d = folderDrag{}
@@ -166,13 +202,12 @@ func (d *folderDrag) place(gtx C, u *UI, folders []store.Bookmark, h int) (at, y
 	}
 	y = min(max(int(d.pos-d.at), 0), (len(folders)-1)*h)
 	at = (y + h/2) / h
-	b := folders[from]
-	copy(folders, slices.Insert(slices.Delete(slices.Clone(folders), from, from+1), at, b))
+	moved := d.moving
+	shift(folders, from, at)
 	if d.dropped {
 		*d = folderDrag{}
 		if from != at {
-			u.data.MoveBookmark(b.ID, at)
-			u.save()
+			move(moved, at)
 		}
 		gtx.Execute(op.InvalidateCmd{})
 		return -1, 0
@@ -215,7 +250,7 @@ func (u *UI) folderRowClicks(gtx C, r *hostRowW, host store.Host, folders []stor
 					m.Items = append(m.Items, MenuItem{Icon: icDown, Label: i18n.T("cat.down"), Action: move(i + 1)})
 				}
 			}
-			m.Items = append(m.Items, MenuItem{Icon: icBookmark, Label: i18n.T("fold.remove"), Action: remove})
+			m.Items = append(m.Items, MenuItem{Icon: icClose, Label: i18n.T("fold.remove"), Danger: true, Action: remove})
 			u.openModal(m)
 		}
 		if f.del.Clicked(gtx) && !selecting {
@@ -366,11 +401,30 @@ func (u *UI) folderRows(gtx C, r *hostRowW, folders []store.Bookmark, clicks boo
 	gtx.Constraints.Min.Y = 0
 	h := 1 // of all rows
 	drawn := map[string]op.CallOp{}
-	for _, b := range folders {
-		m := op.Record(gtx.Ops)
-		h = max(h, row(b)(gtx).Size.Y)
-		drawn[b.ID] = m.Stop()
+	from, to := 0, len(folders)
+	many := len(folders) > manyFolders
+	if m := (rowMetric{gtx.Metric, u.class}); m != r.rowFor || !many {
+		r.rowFor, r.rowH = m, 0
 	}
+	if many && r.rowH > 0 {
+		h = r.rowH
+		from, to = u.home.view.rows(r.headH, h, len(folders))
+	} else {
+		n := len(folders)
+		if many {
+			n = 1
+		}
+		for _, b := range folders[:n] {
+			m := op.Record(gtx.Ops)
+			h = max(h, row(b)(gtx).Size.Y)
+			drawn[b.ID] = m.Stop()
+		}
+		if many {
+			r.rowH = h
+			from, to = u.home.view.rows(r.headH, h, len(folders))
+		}
+	}
+	r.from, r.to = from, to
 	size := image.Pt(gtx.Constraints.Max.X, h*len(folders))
 	at, y := -1, 0
 	if clicks {
@@ -387,9 +441,16 @@ func (u *UI) folderRows(gtx C, r *hostRowW, folders []store.Bookmark, clicks boo
 		if i == at {
 			fillRRect(gtx, image.Rect(gtx.Dp(8), 0, size.X-gtx.Dp(8), h), gtx.Dp(8), th.P.SurfaceAlt)
 		}
-		drawn[folders[i].ID].Add(gtx.Ops)
+		if c, ok := drawn[folders[i].ID]; ok {
+			c.Add(gtx.Ops)
+			return
+		}
+		if n := row(folders[i])(gtx).Size.Y; n > r.rowH { // a taller font: right in the next frame
+			r.rowH = n
+			gtx.Execute(op.InvalidateCmd{})
+		}
 	}
-	for i := range folders {
+	for i := from; i < to; i++ {
 		if i != at {
 			draw(i, i*h)
 		}
@@ -398,4 +459,32 @@ func (u *UI) folderRows(gtx C, r *hostRowW, folders []store.Bookmark, clicks boo
 		draw(at, y)
 	}
 	return D{Size: size.Add(image.Pt(0, gtx.Dp(6)))}
+}
+
+// manyFolders is the number of a server's folders from which only those near
+// the visible part of the page are drawn.
+const manyFolders = 40
+
+// rowMetric is what the height of a folder's row depends on.
+type rowMetric struct {
+	m unit.Metric
+	c sizeClass
+}
+
+// rows are the ones of n, each h high below a card's head, to draw: those on
+// the page and half a page above and below it.
+func (v *homeView) rows(head, h, n int) (from, to int) {
+	if v.h == 0 {
+		return 0, n
+	}
+	y := v.y + head
+	if v.up {
+		y = v.y - n*h
+		v.assumed[v.i] = y - head
+	} else {
+		v.assumed[v.i] = v.y
+	}
+	from = min(max((-v.h/2-y)/h, 0), n)
+	to = min(max((v.h+v.h/2-y)/h+1, from), n)
+	return from, to
 }

@@ -150,12 +150,13 @@ func TestTidyShots(t *testing.T) {
 			work := u.data.AddCategory(map[string]string{"en": "Work", "ar": "العمل"}[lang])
 			u.setCategory("h1", work.ID)
 			u.setCategory("h2", work.ID)
+			showAll(u)
 			e.shoot(tag+"homecat", w, h)
 			groups, _ := u.home.groups(u)
 			u.categoryMenu(work, groups)
 			e.shoot(tag+"catmenu", w, h)
 			u.modal = nil
-			for name, pg := range map[string]Page{"keys": PageKeys, "tunnels": PageTunnels, "transfers": PageTransfers, "settop": PageSettings, "addserver": PageHostEdit} {
+			for name, pg := range map[string]Page{"keys": PageKeys, "tunnels": PageTunnels, "gateways": PageGateways, "transfers": PageTransfers, "settop": PageSettings, "addserver": PageHostEdit} {
 				if pg == PageHostEdit {
 					u.startNewHost()
 				} else {

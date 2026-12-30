@@ -531,8 +531,8 @@ func (u *UI) knownHostsMenu() {
 	m := &Menu{Title: i18n.T("set.knownhosts"), Subtitle: i18n.T("set.knownhosts.tap")}
 	for _, k := range u.data.KnownHosts {
 		k := k
-		m.Items = append(m.Items, MenuItem{Icon: icFingerpr, Label: i18n.Keep(k.Host), Action: func() {
-			u.confirm(i18n.T("set.forget"), i18n.F("set.forgetmsg", k.Host)+"\n\n"+i18n.Keep(k.Fingerprint), i18n.T("set.forget"), true, func() {
+		m.Items = append(m.Items, MenuItem{Icon: icFingerpr, Label: u.keyHost(k.Host), Action: func() {
+			u.confirm(i18n.T("set.forget"), i18n.F("set.forgetmsg", u.keyHost(k.Host))+"\n\n"+i18n.Keep(k.Fingerprint), i18n.T("set.forget"), true, func() {
 				u.data.DeleteKnownHost(k.Host)
 				u.save()
 			})

@@ -145,6 +145,17 @@ func (k *knownHosts) Lookup(h string) (string, string, bool) {
 	return v.Type, v.Key, ok
 }
 
+func (k *knownHosts) Elsewhere(hostPort, key string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for name, v := range k.snap {
+		if hp, _ := store.SplitNetHost(name); hp == hostPort && v.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (k *knownHosts) Pin(h, t, b, fp string) {
 	v := store.KnownHost{Host: h, Type: t, Key: b, Fingerprint: fp, Added: time.Now()}
 	k.note(v)
@@ -226,6 +237,7 @@ func (u *UI) hostConfig(ctx context.Context, h store.Host) (sshx.Config, error) 
 type dialCache struct {
 	signers map[string]ssh.Signer // by the key's ID
 	known   *knownHosts
+	hops    int // gateways between this device and the server being set up
 }
 
 func (u *UI) hostConfigFor(ctx context.Context, h store.Host, cache *dialCache) (sshx.Config, error) {
@@ -277,7 +289,18 @@ func (u *UI) hostConfigFor(ctx context.Context, h store.Host, cache *dialCache) 
 		cache.known = &knownHosts{u: u, snap: snap}
 	}
 	cfg.KnownHosts = cache.known
-	cfg.ConfirmHostKey = func(req sshx.HostKeyRequest) bool {
+	cfg.ConfirmHostKey = u.confirmKey(ctx)
+	if h.Net != "" {
+		if err := u.throughNet(&cfg, h, cache); err != nil {
+			return cfg, err
+		}
+	}
+	return cfg, nil
+}
+
+// confirmKey shows an unknown or changed host key to the user until ctx ends.
+func (u *UI) confirmKey(ctx context.Context) func(sshx.HostKeyRequest) bool {
+	return func(req sshx.HostKeyRequest) bool {
 		reply := make(chan bool, 1)
 		u.post(func() { u.askConn(ctx, func() { u.showHostKeyDialog(req, reply) }) })
 		select {
@@ -287,7 +310,6 @@ func (u *UI) hostConfigFor(ctx context.Context, h store.Host, cache *dialCache) 
 			return false
 		}
 	}
-	return cfg, nil
 }
 
 func (s *Session) dial() { s.dialOnce(false) }
@@ -306,6 +328,7 @@ func (s *Session) dialOnce(again bool) {
 		cfg.Password = cmp.Or(s.typedPw, cfg.Password)
 	}
 	// While it reconnects by itself nothing pops up: somebody may be typing in another server.
+	cfg.ViaQuiet = s.retries > 0
 	late := false // answered
 	if cfg.Signer == nil && !cfg.UseAgent && (cfg.Password == "" || s.retries == 0) {
 		cfg.AskPassword = func(again bool) (string, bool) {
@@ -350,18 +373,28 @@ func (s *Session) dialOnce(again bool) {
 	}()
 }
 
-func refused(err error) bool { return strings.Contains(err.Error(), "unable to authenticate") }
+// refused reports whether the server didn't accept the login; that of the server
+// in between is another matter (gateRefused).
+func refused(err error) bool {
+	var gate *sshx.GateError
+	return !errors.As(err, &gate) && strings.Contains(err.Error(), "unable to authenticate")
+}
+
+func gateRefused(err error) bool {
+	var gate *sshx.GateError
+	return errors.As(err, &gate) && refused(gate.Err)
+}
 
 func (s *Session) fail(err error) {
 	s.State = sFailed
-	if s.Err = friendlyErr(err); errors.Is(err, sshx.ErrNoPassword) && s.Host.Password != "" {
+	if s.Err = friendlyErr(err); errors.Is(err, sshx.ErrNoPassword) && s.Host.Password != "" && !atGate(err) {
 		s.Err = i18n.T("err.auth") // the saved one was refused
 	}
 	refused := refused(err)
 	if refused {
 		s.typedPw, s.savePw = "", false // ask again
 	}
-	if s.retries > 0 && !refused && !errors.Is(err, sshx.ErrHostKeyRejected) && !errors.Is(err, sshx.ErrNoPassword) {
+	if s.retries > 0 && !refused && !gateRefused(err) && !errors.Is(err, sshx.ErrHostKeyRejected) && !errors.Is(err, sshx.ErrNoPassword) {
 		// Still reconnecting after a drop: keep pending actions and retry quietly.
 		s.scheduleReconnect()
 		return
@@ -381,6 +414,20 @@ func (s *Session) lostShown() bool {
 func friendlyErr(err error) string {
 	if err == nil {
 		return ""
+	}
+	if errors.Is(err, sshx.ErrNoGate) {
+		return i18n.T("via.nogate")
+	}
+	if gate := (*sshx.GateError)(nil); errors.As(err, &gate) {
+		switch {
+		case errors.Is(gate.Err, sshx.ErrNoForwarding):
+			return i18n.F("via.err.off", gate.Name)
+		case gate.Beyond:
+			return i18n.F("via.err.beyond", gate.Name, friendlyErr(gate.Err))
+		case gate.Direct && slices.Contains([]string{"err.timeout", "err.unreachable"}, netErrKey(gate.Err, gate.Err.Error())):
+			return i18n.F("via.err.direct", gate.Name, friendlyErr(gate.Err))
+		}
+		return i18n.F("via.err", gate.Name, friendlyErr(gate.Err))
 	}
 	msg := err.Error()
 	switch {
@@ -606,7 +653,7 @@ func (s *Session) followHost() {
 	h, ok := u.data.Host(s.Host.ID)
 	if !ok {
 		i := slices.IndexFunc(u.data.Hosts, func(h store.Host) bool {
-			return sameServer(h, s.Host) && !slices.ContainsFunc(u.sessions, func(o *Session) bool { return o.Host.ID == h.ID })
+			return h.Addr == s.Host.Addr && h.Port == s.Host.Port && h.User == s.Host.User && !slices.ContainsFunc(u.sessions, func(o *Session) bool { return o.Host.ID == h.ID })
 		})
 		if i < 0 {
 			return // deleted: it stays as it was until it is closed
@@ -645,7 +692,7 @@ func (u *UI) hasSession(s *Session) bool {
 }
 
 func sameServer(a, b store.Host) bool {
-	return a.Addr == b.Addr && a.Port == b.Port && a.User == b.User
+	return a.Addr == b.Addr && a.Port == b.Port && a.User == b.User && a.Net == b.Net
 }
 
 func sameLogin(a, b store.Host) bool {
@@ -804,6 +851,7 @@ func (s *Session) close() {
 		}
 	}
 	u.sessions = out
+	u.dropGates()
 	u.tabs.forget(s)
 	if u.active == s {
 		u.active = nil

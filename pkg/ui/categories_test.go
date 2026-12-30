@@ -46,7 +46,7 @@ func TestCategoriesOnPages(t *testing.T) {
 	u.setCategory("h2", work.ID)
 	u.setCategory("h1", work.ID)
 	got, _ := u.home.groups(u)
-	if s := shown(got); !strings.HasPrefix(s, "Work:h1,h2 Home: :") { // the star first
+	if s := shown(got); !strings.HasSuffix(s, " Work:h1,h2 Home:") || s[0] != ':' { // the star first
 		t.Fatal(s)
 	}
 	e.frame(360, 740)
@@ -73,7 +73,7 @@ func TestCategoriesOnPages(t *testing.T) {
 	move("h2", "Home")
 	move("h1", i18n.T("cat.none"))
 	got, _ = u.home.groups(u)
-	if s := shown(got); !strings.HasPrefix(s, "Work: Home:h2 :h1,") {
+	if s := shown(got); !strings.HasPrefix(s, ":h1,") || !strings.HasSuffix(s, " Work: Home:h2") {
 		t.Fatal(s)
 	}
 	move("h1", "Work")
@@ -145,6 +145,10 @@ func TestFoldCategories(t *testing.T) {
 		return len(u.home.cats.groupItems(u, groups, !searching, func(gtx C, h store.Host) D { return D{} }))
 	}
 	const heads = 1 + 3 // the row to hide all, and Work, Home, General
+	if n := count(); n != heads {
+		t.Fatalf("not folded at first: %d rows", n)
+	}
+	u.data.Fold(false, work.ID, home.ID, "")
 	if n := count(); n != heads+4 {
 		t.Fatalf("%d rows", n)
 	}
@@ -153,8 +157,8 @@ func TestFoldCategories(t *testing.T) {
 		t.Fatalf("Work folded: %d rows", n)
 	}
 	u.data.Fold(true, work.ID, home.ID, "")
-	if n := count(); n != heads || len(u.data.Settings.FoldedCats) != 3 {
-		t.Fatalf("all folded: %d rows, %q", n, u.data.Settings.FoldedCats)
+	if n := count(); n != heads || len(u.data.Settings.HomeFolds) != 3 {
+		t.Fatalf("all folded: %d rows, %v", n, u.data.Settings.HomeFolds)
 	}
 	e.frame(1280, 800)
 	e.frame(360, 740)
@@ -166,8 +170,8 @@ func TestFoldCategories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.Data.Folded(work.ID) || !v.Data.Folded("") || v.Data.Shared().Settings.FoldedCats != nil {
-		t.Fatalf("saved: %q", v.Data.Settings.FoldedCats)
+	if !v.Data.Folded(work.ID) || !v.Data.Folded("") || v.Data.Shared().Settings.HomeFolds != nil {
+		t.Fatalf("saved: %v", v.Data.Settings.HomeFolds)
 	}
 	v.Close()
 
@@ -180,8 +184,8 @@ func TestFoldCategories(t *testing.T) {
 	u.home.searching = false
 	u.data.DeleteCategory(work.ID)
 	u.data.Fold(false, "")
-	if f := u.data.Settings.FoldedCats; len(f) != 1 || f[0] != home.ID {
-		t.Fatalf("left: %q", f)
+	if f := u.data.Settings.HomeFolds; len(f) != 2 || !f[home.ID] || u.data.Folded("") {
+		t.Fatalf("left: %v", f)
 	}
 }
 
@@ -192,7 +196,12 @@ func TestCategoryMenuInFavorites(t *testing.T) {
 	c := u.data.AddCategory("C")
 	u.setCategory("h1", a.ID)
 	u.setCategory("h2", c.ID)
-	groups := []catGroup{{Category: a}, {Category: c}, {}} // B has no favorite
+	groups := []catGroup{{}, {Category: a}, {Category: c}} // B has no favorite
+	u.categoryMenu(a, groups)
+	if item(t, u, i18n.T("cat.down")) != nil {
+		t.Fatal("moved by the menu where a mouse drags")
+	}
+	u.plat.Mobile = true
 	u.categoryMenu(a, groups)
 	if item(t, u, i18n.T("cat.up")) != nil {
 		t.Fatal("the first can move up")
@@ -226,28 +235,8 @@ func TestGeneralMenu(t *testing.T) {
 		}
 	}
 	item(t, u, i18n.T("cat.select"))()
-	if n := len(groups[len(groups)-1].hosts); len(u.chosenHosts()) != n {
+	if n := len(groups[0].hosts); len(u.chosenHosts()) != n {
 		t.Errorf("%d selected, want %d", len(u.chosenHosts()), n)
-	}
-}
-
-func TestAddServersToCategory(t *testing.T) {
-	e, u := openEnv(t)
-	work, home := u.data.AddCategory("Work"), u.data.AddCategory("Home")
-	u.setCategory("h2", home.ID)
-	groups, _ := u.home.groups(u)
-	u.categoryMenu(work, groups)
-	if offersConnect(u) {
-		t.Fatal("an empty category can be connected")
-	}
-	item(t, u, i18n.T("cat.addservers"))()
-	for _, s := range [][2]int{{360, 740}, {740, 320}, {1280, 800}} {
-		e.frame(s[0], s[1])
-	}
-	d := u.modal.(*Dialog)
-	d.press(u, 1) // nothing chosen
-	if h, _ := u.data.Host("h2"); u.modal != nil || h.Category != home.ID {
-		t.Fatalf("moved %q", h.Category)
 	}
 }
 

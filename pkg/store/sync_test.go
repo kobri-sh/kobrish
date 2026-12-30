@@ -148,8 +148,8 @@ func TestSyncTwoDevices(t *testing.T) {
 	b.PutHost(Host{Name: "db", Addr: "db.example", User: "demo"})
 	b.ToggleBookmark(bweb.ID, "/srv", "srv")
 	b.Settings.DownloadDir = "/sdcard/Download"
-	b.Settings.FoldedCats, b.Settings.StartFresh = []string{NoCategory}, true
-	b.Settings.AtOnce = 9
+	b.Settings.HomeFolds, b.Settings.StartFresh = map[string]bool{NoCategory: false}, true
+	b.Settings.UploadTogether, b.Settings.CommandAtOnce, b.Settings.UploadFolds = true, 9, map[string]bool{NoCategory: true}
 	b.Settings.OpenFolders = []string{bweb.ID}
 	b.Open = &OpenState{Front: "x"}
 	b.Settings.TermFontSize = 12
@@ -171,8 +171,9 @@ func TestSyncTwoDevices(t *testing.T) {
 	if bm := b.Bookmarks; len(bm) != 1 || bm[0].HostID != web.ID {
 		t.Fatalf("bookmark %+v", bm)
 	}
-	if b.Settings.TermFontSize != 17 || b.Settings.DownloadDir != "/sdcard/Download" || !b.Folded("") ||
-		b.Settings.AtOnce != 9 || b.Shared().Settings.AtOnce != 0 || !b.Settings.StartFresh || b.Shared().Settings.StartFresh || len(b.Settings.OpenFolders) != 1 || b.Shared().Settings.OpenFolders != nil || b.Open == nil || b.Shared().Open != nil {
+	if b.Settings.TermFontSize != 17 || b.Settings.DownloadDir != "/sdcard/Download" || b.Folded("") || b.Shared().Settings.HomeFolds != nil ||
+		!b.Settings.UploadTogether || b.Shared().Settings.UploadTogether || b.Settings.CommandAtOnce != 9 || b.Shared().Settings.CommandAtOnce != 0 ||
+		!b.Settings.UploadFolds[NoCategory] || b.Shared().Settings.UploadFolds != nil || !b.Settings.StartFresh || b.Shared().Settings.StartFresh || len(b.Settings.OpenFolders) != 1 || b.Shared().Settings.OpenFolders != nil || b.Open == nil || b.Shared().Open != nil {
 		t.Fatalf("settings %+v", b.Settings)
 	}
 	if h, _ := b.Host(web.ID); h.KeyID != k.ID {
@@ -414,4 +415,74 @@ func TestJoinKeepsOthersLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("through a server", res.Shared)
+}
+
+// Networks become one when a device joins and IDs change, and the same private
+// address in two networks stays two servers.
+func TestJoinNetworks(t *testing.T) {
+	a, b := NewData(), NewData()
+	gate := a.PutHost(Host{Addr: "gate.example", User: "root"})
+	net := a.AddNetwork("Office", gate.ID)
+	in := a.PutHost(Host{Addr: "10.0.0.5", User: "root", Net: net.ID})
+	bgate := b.PutHost(Host{Addr: "gate.example", User: "root"})
+	bnet, bhome := b.AddNetwork("Work", bgate.ID), b.PutHost(Host{Addr: "home.example", User: "me"})
+	other := b.AddNetwork("Home", bhome.ID)
+	b.PutHost(Host{Addr: "10.0.0.5", User: "root", Net: bnet.ID, StartDir: "/srv"})
+	b.PutKnownHost(KnownHost{Host: NetHost("10.0.0.5:22", bnet.ID), Key: "k"})
+	want := map[string]string{gate.ID: "", in.ID: net.ID, bhome.ID: ""}
+	want[b.PutHost(Host{Addr: "10.0.0.5", User: "root"}).ID] = ""
+	want[b.PutHost(Host{Addr: "10.0.0.5", User: "root", Net: other.ID}).ID] = other.ID
+	want[b.PutHost(Host{Addr: "10.0.0.9", User: "root", Net: bnet.ID}).ID] = net.ID
+	d := b.MergePeer("a", a.Shared()).Merged
+	if len(d.Hosts) != len(want) || len(d.Networks) != 2 {
+		t.Fatalf("%d servers, networks %+v", len(d.Hosts), d.Networks)
+	}
+	for id, n := range want {
+		if h, ok := d.Host(id); !ok || h.Net != n {
+			t.Errorf("%s: %+v", id, h)
+		}
+	}
+	if h, _ := d.Host(in.ID); h.StartDir != "/srv" {
+		t.Error("not recognised as the same one")
+	}
+	if n, _ := d.Network(net.ID); n.Name != "Office" || len(n.Gates) != 1 || n.Gates[0] != gate.ID {
+		t.Errorf("%+v", n)
+	}
+	if _, ok := d.KnownHost(NetHost("10.0.0.5:22", net.ID)); !ok {
+		t.Error("the trusted key is lost", d.KnownHosts)
+	}
+}
+
+// A VPN on one device only: it reaches the server directly, the other through a
+// gateway. After joining it is there once, and works on both.
+func TestJoinAcrossNetworks(t *testing.T) {
+	for _, joins := range []string{"behind", "direct"} {
+		laptop, phone := NewData(), NewData()
+		lh := laptop.PutHost(Host{Addr: "198.51.5.122", Port: 22, User: "root", Category: "", StartDir: "/srv"})
+		laptop.PutKnownHost(KnownHost{Host: "198.51.5.122:22", Key: "k"})
+		laptop.PutHost(Host{Addr: "198.51.5.9", Port: 22, User: "root"})
+		laptop.PutKnownHost(KnownHost{Host: "198.51.5.9:22", Key: "one"})
+		home := phone.PutHost(Host{Addr: "home", Port: 22, User: "me"})
+		n := phone.AddNetwork("Home", home.ID)
+		phone.EditNetwork(n.ID, func(n *Network) { n.Auto = false })
+		ph := phone.PutHost(Host{Addr: "198.51.5.122", Port: 22, User: "root", Net: n.ID})
+		phone.PutHost(Host{Addr: "198.51.5.9", Port: 22, User: "root", Net: n.ID}) // another machine: another key
+		phone.PutKnownHost(KnownHost{Host: NetHost("198.51.5.9:22", n.ID), Key: "two"})
+		d, id := phone.MergePeer("l", laptop.Shared()).Merged, lh.ID
+		if joins == "direct" {
+			d, id = laptop.MergePeer("p", phone.Shared()).Merged, ph.ID
+		}
+		if len(d.Hosts) != 4 {
+			t.Fatalf("%s: %d servers: %+v", joins, len(d.Hosts), d.Hosts)
+		}
+		if h, ok := d.Host(id); !ok || h.Net != n.ID || h.StartDir != "/srv" {
+			t.Errorf("%s: %+v", joins, h)
+		}
+		if n, _ := d.Network(n.ID); !n.Auto || len(d.Networks) != 1 || len(n.Gates) != 1 {
+			t.Errorf("%s: %+v", joins, d.Networks)
+		}
+		if k, ok := d.KnownHost(NetHost("198.51.5.122:22", n.ID)); !ok || k.Key != "k" {
+			t.Errorf("%s: the trusted key is lost", joins)
+		}
+	}
 }

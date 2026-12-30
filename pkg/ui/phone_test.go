@@ -375,7 +375,7 @@ func TestRailShowsPage(t *testing.T) {
 	e, _, _, _ := phoneEnv(t)
 	u := e.u
 	w, h := int(860*e.scale), int(380*e.scale)
-	for _, pg := range []Page{PageTransfers, PageHome, PageTunnels, PageKeys} {
+	for _, pg := range []Page{PageTransfers, PageHome, PageTunnels, PageGateways, PageKeys} {
 		u.navigateRoot(pg)
 		e.settle(w, h, 200*time.Millisecond, nil)
 		idx := -1

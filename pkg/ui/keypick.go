@@ -87,79 +87,9 @@ func (u *UI) keyRow(gtx C, click *widget.Clickable, id string) D {
 
 // pickKey lets the user choose one of the saved keys; id is the current one.
 func (u *UI) pickKey(id string, then func(id string)) {
-	clicks := map[string]*widget.Clickable{}
-	list := widget.List{List: layout.List{Axis: layout.Vertical}}
-	all := len(u.data.Keys)
-	list.Position.First = max(0, slices.IndexFunc(u.keysFor(""), func(k store.Key) bool { return k.ID == id })) // in view
-	list.Position.BeforeEnd = true
-	d := &Dialog{Title: i18n.T("host.choosekey"), Icon: icKey, NoEnter: true,
-		Buttons: []DialogBtn{{Label: i18n.T("action.cancel"), Kind: btnText}}}
-	if all > fewKeys {
-		d.First = newField("", true)
-		d.First.Hint = i18n.T("keys.search")
+	var all []pickItem
+	for _, k := range u.keysFor("") {
+		all = append(all, pickItem{k.ID, k.Name, i18n.Dots(k.Type, k.Fingerprint)}) // whole, for the search; the row cuts it
 	}
-	was := ""
-	pick := func(k store.Key) {
-		if u.modal == d {
-			u.closeModal()
-		}
-		then(k.ID)
-	}
-	d.Body = func(gtx C) D {
-		th := u.th
-		enter, query := false, ""
-		if d.First != nil {
-			for {
-				ev, ok := d.First.Editor.Update(gtx)
-				if !ok {
-					break
-				}
-				if _, ok := ev.(widget.SubmitEvent); ok {
-					enter = true
-				}
-			}
-			query = d.First.Text()
-		}
-		if query != was {
-			was, list.Position = query, layout.Position{}
-		}
-		keys := u.keysFor(query)
-		if enter && query != "" && len(keys) > 0 {
-			pick(keys[0])
-		}
-		// Only the rows on screen are drawn. The height doesn't follow the search.
-		rowH := gtx.Dp(64)
-		listH := min(rowH*all, max(rowH*2, u.size.Y-gtx.Dp(300)), gtx.Dp(420))
-		return th.Col(gtx,
-			rigid(func(gtx C) D {
-				if d.First == nil {
-					return D{}
-				}
-				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return d.First.Layout(gtx, th) })
-			}),
-			rigid(func(gtx C) D {
-				gtx.Constraints.Max.Y = min(listH, gtx.Constraints.Max.Y)
-				gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-				if len(keys) == 0 {
-					return th.Text(gtx, 14, i18n.T("keys.nomatch"), th.P.TextMuted, false)
-				}
-				return th.List(gtx, &list, len(keys), func(gtx C, i int) D {
-					k := keys[i]
-					c := clicks[k.ID]
-					if c == nil {
-						c = new(widget.Clickable)
-						clicks[k.ID] = c
-					}
-					if c.Clicked(gtx) {
-						pick(k)
-					}
-					gtx.Constraints.Min.Y = 0
-					return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
-						return optionRow(gtx, th, c, k.Name, i18n.Dots(k.Type, shortFP(k.Fingerprint)), k.ID == id)
-					})
-				})
-			}),
-		)
-	}
-	u.openModal(d)
+	u.pickOne(pickKeys, icKey, i18n.T("host.choosekey"), "", id, all, then)
 }

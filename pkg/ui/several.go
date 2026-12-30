@@ -15,6 +15,9 @@ import (
 // actionPage is a page with its main button at the bottom, in reach however
 // many servers are listed.
 func (u *UI) actionPage(gtx C, bar *appBarState, list *widget.List, title, sub string, items []layout.Widget, action layout.Widget, tools ...barAction) D {
+	if action == nil {
+		return u.pageScaffold(gtx, bar, list, title, sub, items, nil, tools...)
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		flexed(1, func(gtx C) D { return u.pageScaffold(gtx, bar, list, title, sub, items, nil, tools...) }),
 		rigid(func(gtx C) D { return divider(gtx, u.th) }),
@@ -64,9 +67,14 @@ func rowTag(gtx C, th *Theme, s string, c color.NRGBA) D {
 // severalRow is a server in one of these lists: lead, name and address, and a
 // tag. below, if not nil, comes under them.
 func severalRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol color.NRGBA, below layout.Widget) D {
+	return foldRow(gtx, th, lead, name, sub, tag, tagCol, nil, false, below)
+}
+
+// foldRow is severalRow with an arrow, for something that can be hidden.
+func foldRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol color.NRGBA, fold *widget.Clickable, open bool, below layout.Widget) D {
 	return card(gtx, th, func(gtx C) D {
 		return th.Inset(8, 12, 8, 8).Layout(gtx, func(gtx C) D {
-			ch := []layout.FlexChild{rigid(func(gtx C) D {
+			head := func(gtx C) D {
 				gtx.Constraints.Min.Y = gtx.Dp(40)
 				return th.Row(gtx, layout.Middle,
 					rigid(func(gtx C) D {
@@ -96,12 +104,33 @@ func severalRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tag
 						gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(180))
 						return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx C) D { return rowTag(gtx, th, tag, tagCol) })
 					}),
+					rigid(func(gtx C) D {
+						if fold == nil {
+							return D{}
+						}
+						return foldArrow(gtx, th, open)
+					}),
 				)
-			})}
+			}
+			if fold != nil {
+				in := head
+				head = func(gtx C) D { return pressable(gtx, th, fold, 10, in) }
+			}
+			ch := []layout.FlexChild{rigid(head)}
 			if below != nil {
 				ch = append(ch, spacerH(8), rigid(below))
 			}
 			return th.Col(gtx, ch...)
 		})
+	})
+}
+
+// foldArrow points down over what is shown, else at the name.
+func foldArrow(gtx C, th *Theme, open bool) D {
+	return layout.UniformInset(6).Layout(gtx, func(gtx C) D {
+		if open {
+			return drawIcon(gtx, icExpand, 22, th.P.TextSec)
+		}
+		return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextSec) })
 	})
 }

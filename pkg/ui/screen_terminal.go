@@ -22,15 +22,15 @@ import (
 )
 
 type terminalScreen struct {
-	servers                                                        widget.Clickable
-	back, files, ports, more, addTab, pick, kb, paste, retry, edit widget.Clickable
-	closeBtn                                                       widget.Clickable
-	dockAdd, dockHide                                              widget.Clickable
-	dockOpen                                                       widget.Clickable
-	unzoom, dockPos, dockMaxBtn                                    widget.Clickable
-	keys                                                           [24]widget.Clickable
-	keyList, tabList                                               widget.List
-	search                                                         findBar
+	servers                                                 widget.Clickable
+	back, files, more, addTab, pick, kb, paste, retry, edit widget.Clickable
+	closeBtn                                                widget.Clickable
+	dockAdd, dockHide                                       widget.Clickable
+	dockOpen                                                widget.Clickable
+	unzoom, dockPos, dockMaxBtn                             widget.Clickable
+	keys                                                    [24]widget.Clickable
+	keyList, tabList                                        widget.List
+	search                                                  findBar
 }
 
 type extraKey struct {
@@ -229,9 +229,6 @@ func (ts *terminalScreen) handleActions(gtx C, u *UI, s *Session, t *term.Termin
 		}
 		u.navigateRoot(PageFiles)
 	}
-	if ts.ports.Clicked(gtx) {
-		u.showPorts(s)
-	}
 	if ts.addTab.Clicked(gtx) || ts.dockAdd.Clicked(gtx) {
 		if !s.connected() {
 			s.reopen()
@@ -368,13 +365,6 @@ func (ts *terminalScreen) header(gtx C, u *UI, s *Session, strip bool) D {
 					rigid(func(gtx C) D { return u.zoomChip(gtx, s) }),
 					rigid(func(gtx C) D {
 						return chromeButton(gtx, th, &ts.files, icFolderOpen, labelIf(u.class != compact, i18n.T("term.filemanager")))
-					}),
-					spacerW(6),
-					rigid(func(gtx C) D {
-						if u.class == compact { // in the menu: the server's name needs the room
-							return D{}
-						}
-						return chromeButton(gtx, th, &ts.ports, icSwap, i18n.T("term.ports"))
 					}),
 					rigid(func(gtx C) D {
 						return tipButton(gtx, th, &ts.more, icMore, 24, 44, p.TermChromeText, i18n.T("tip.more"))
@@ -687,12 +677,6 @@ func keyCap(gtx C, th *Theme, click *widget.Clickable, label string, active bool
 	})
 }
 
-// showPorts opens the tunnels of s's server.
-func (u *UI) showPorts(s *Session) {
-	u.tunScr.hostFilter = s.Host.ID
-	u.navigate(PageTunnels)
-}
-
 // newTabDir is where a tab opened with "+" or "New tab" starts: on a desktop in
 // the folder shown beside the terminal, elsewhere in that of the tab it came
 // from (the folder its shell reported, else the one it started in).
@@ -709,16 +693,13 @@ func (u *UI) newTabDir(s *Session, t *term.Terminal) string {
 func (u *UI) terminalMenu(s *Session, t *term.Terminal) {
 	m := &Menu{Title: s.Host.Title(), Subtitle: s.Host.Label(), Items: []MenuItem{
 		{Icon: icAdd, Label: i18n.T("term.newtab"), Action: func() { s.openTerminal(u.newTabDir(s, t), false) }},
-		{Icon: icCopy, Label: i18n.T("term.copyscreen"), Action: func() { u.pendingCopy = t.ScreenText() }},
 		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.openServices(s) }},
-		{Icon: icAdd, Label: i18n.T("term.fontbigger"), Action: func() { u.termFont(1) }},
-		{Icon: icClose, Label: i18n.T("term.fontsmaller"), Action: func() { u.termFont(-1) }},
+		{Icon: icCopy, Label: i18n.T("term.copyscreen"), Action: func() { u.pendingCopy = t.ScreenText() }},
+		{Icon: icLarger, Label: i18n.T("term.fontbigger"), Action: func() { u.termFont(1) }},
+		{Icon: icSmaller, Label: i18n.T("term.fontsmaller"), Action: func() { u.termFont(-1) }},
 		{Icon: icClose, Label: i18n.T("term.closetab"), Action: func() { s.closeTerm(s.ActiveTerm) }},
-		{Icon: icPower, Label: i18n.F("sess.disconnect", s.Host.Title()), Danger: true, Action: s.close},
+		{Icon: icPower, Label: i18n.T("hosts.disconnect"), Danger: true, Action: func() { u.askClose(s) }},
 	}}
-	if u.class == compact {
-		m.Items = slices.Insert(m.Items, 1, MenuItem{Icon: icSwap, Label: i18n.T("term.ports"), Action: func() { u.showPorts(s) }})
-	}
 	u.openModal(m)
 }
 

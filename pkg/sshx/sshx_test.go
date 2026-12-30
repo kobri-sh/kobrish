@@ -21,6 +21,17 @@ type memKnown struct {
 	m  map[string][2]string
 }
 
+func (k *memKnown) Elsewhere(addr, key string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for h, e := range k.m {
+		if got, _, _ := strings.Cut(h, " via "); got == addr && e[1] == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (k *memKnown) Lookup(h string) (string, string, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()

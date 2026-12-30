@@ -3,6 +3,8 @@ package ui
 import (
 	"hash/maphash"
 	"image"
+	"slices"
+	"strings"
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -17,16 +19,17 @@ import (
 // needn't be open. It has to stay quick with thousands of them.
 type hostPicker struct {
 	sel     map[string]bool // by the server's ID
-	turned  map[string]bool // categories that are folded, or unfolded where there are many
 	groups  []catGroup
 	sig     uint64
 	n       int // servers in groups
 	query   string
 	shown   []catGroup // what the search finds
 	picked  []store.Host
-	dirty   bool // sel changed
-	ver     int  // counts the changes
-	proOnly bool // more than one is part of Pro
+	dirty   bool   // sel changed
+	ver     int    // counts the changes
+	send    bool   // for an upload, where only more than one is part of Pro; else for a command
+	net     string // for the servers of this network (gateways.go), without those that can't be in it
+	foldAll widget.Clickable
 	find    *Field
 	all     widget.Clickable
 	hosts   map[string]*widget.Clickable
@@ -39,7 +42,7 @@ type pickClicks struct{ tick, fold widget.Clickable }
 const fewServers = 12
 
 func newHostPicker(hosts []store.Host) *hostPicker {
-	p := &hostPicker{sel: map[string]bool{}, turned: map[string]bool{}, hosts: map[string]*widget.Clickable{}, cats: map[string]*pickClicks{}, find: newField("", true)}
+	p := &hostPicker{sel: map[string]bool{}, hosts: map[string]*widget.Clickable{}, cats: map[string]*pickClicks{}, find: newField("", true)}
 	for _, h := range hosts {
 		p.sel[h.ID] = true
 	}
@@ -53,7 +56,7 @@ func (p *hostPicker) update(u *UI) {
 	var m maphash.Hash
 	m.SetSeed(pickSeed)
 	for _, h := range u.data.Hosts {
-		for _, s := range []string{h.ID, h.Name, h.Addr, h.User, h.Category} {
+		for _, s := range []string{h.ID, h.Name, h.Addr, h.User, h.Category, h.Net} {
 			m.WriteString(s)
 			m.WriteByte(0)
 		}
@@ -65,6 +68,11 @@ func (p *hostPicker) update(u *UI) {
 		m.WriteString(c.ID + "\x00" + c.Name)
 		m.WriteByte(byte(c.Order))
 	}
+	if p.net != "" {
+		for _, n := range u.data.Networks {
+			m.WriteString(strings.Join(n.Gates, "\x00"))
+		}
+	}
 	m.WriteByte(b2b(u.proFeatures()))
 	query := p.find.Text()
 	sig := m.Sum64()
@@ -72,8 +80,13 @@ func (p *hostPicker) update(u *UI) {
 		return
 	}
 	if sig != p.sig || p.groups == nil {
-		p.groups = u.groupHosts(append([]store.Host{}, u.data.Hosts...), false)
-		p.sig, p.n = sig, len(u.data.Hosts)
+		hosts := append([]store.Host{}, u.data.Hosts...)
+		if p.net != "" {
+			hosts = slices.DeleteFunc(hosts, func(h store.Host) bool { return h.Net != p.net && !u.data.CanPut(h.ID, p.net, "") })
+		}
+		p.n = len(hosts)
+		p.groups = u.groupHosts(hosts, false)
+		p.sig = sig
 	}
 	p.query, p.dirty = query, false
 	p.ver++
@@ -109,6 +122,27 @@ func b2b(v bool) byte {
 	return 0
 }
 
+// folds are the categories the user folded or unfolded on this page. They stay
+// so until the user changes it.
+func (p *hostPicker) folds(u *UI) *map[string]bool {
+	switch st := &u.data.Settings; {
+	case p.net != "":
+		return &st.GatewayFolds
+	case p.send:
+		return &st.UploadFolds
+	default:
+		return &st.CommandFolds
+	}
+}
+
+func (p *hostPicker) folded(u *UI, cat string) bool { return store.FoldedIn(*p.folds(u), cat) }
+
+func (p *hostPicker) fold(u *UI, fold bool, cats ...string) {
+	f := p.folds(u)
+	*f = u.data.FoldIn(*f, fold, cats...)
+	u.save()
+}
+
 func (p *hostPicker) many() bool { return p.n > fewServers }
 
 // count is how many of hosts are ticked.
@@ -124,7 +158,10 @@ func (p *hostPicker) count(hosts []store.Host) (n int) {
 // turn ticks all of hosts, or none if they all were.
 func (p *hostPicker) turn(u *UI, hosts []store.Host) {
 	on := p.count(hosts) < len(hosts)
-	if on && p.proOnly && len(p.picked)+len(hosts)-p.count(hosts) > 1 && !u.severalAllowed() {
+	if on && p.send && len(p.picked)+len(hosts)-p.count(hosts) > 1 && !u.severalAllowed() {
+		return
+	}
+	if on && p.net != "" && !p.roomInNet(u, hosts) {
 		return
 	}
 	for _, h := range hosts {
@@ -136,6 +173,27 @@ func (p *hostPicker) turn(u *UI, hosts []store.Host) {
 	}
 	p.dirty = true
 	p.update(u)
+}
+
+// roomInNet reports whether hosts may be added to the network, or offers Pro.
+func (p *hostPicker) roomInNet(u *UI, hosts []store.Host) bool {
+	if u.proFeatures() {
+		return true
+	}
+	all := map[string]bool{}
+	for _, h := range hosts {
+		all[h.ID] = true
+	}
+	for _, h := range u.data.Hosts {
+		if p.sel[h.ID] || h.Net != "" && h.Net != p.net {
+			all[h.ID] = true
+		}
+	}
+	if len(all) <= 1 {
+		return true
+	}
+	u.proFor(i18n.T("pro.whyvia"))
+	return false
 }
 
 func (p *hostPicker) allShown() (out []store.Host) {
@@ -163,7 +221,7 @@ func (p *hostPicker) items(gtx C, u *UI) []layout.Widget {
 				p.turn(u, g.hosts)
 			}
 			if c.fold.Clicked(gtx) {
-				p.turned[g.ID] = !p.turned[g.ID]
+				p.fold(u, !p.folded(u, g.ID), g.ID)
 			}
 		}
 		for i := range g.hosts {
@@ -182,7 +240,8 @@ func (p *hostPicker) items(gtx C, u *UI) []layout.Widget {
 				if n := p.allShown(); len(n) > 0 && p.count(n) == len(n) {
 					label = i18n.T("tip.clearsel")
 				}
-				return button(gtx, th, &p.all, btnText, nil, label)
+				// In line with the title, which has more room above than below.
+				return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D { return button(gtx, th, &p.all, btnText, nil, label) })
 			}),
 		)
 	}}
@@ -196,11 +255,28 @@ func (p *hostPicker) items(gtx C, u *UI) []layout.Widget {
 	case len(p.shown) == 0:
 		return append(out, func(gtx C) D { return th.Wrap(gtx, 14, i18n.T("many.nomatch"), th.P.TextMuted) })
 	}
-	heads := len(p.groups) > 1 || p.groups[0].ID != ""
+	heads := len(p.groups) > 1 || len(u.data.Categories) > 0 && u.proFeatures() // as on the home page
+	if heads && p.query == "" {
+		all := !slices.ContainsFunc(p.groups, func(g catGroup) bool { return !p.folded(u, g.ID) })
+		if p.foldAll.Clicked(gtx) {
+			var ids []string
+			for _, g := range p.groups {
+				ids = append(ids, g.ID)
+			}
+			p.fold(u, !all, ids...)
+			all = !all
+		}
+		out = append(out, func(gtx C) D {
+			return th.Start().Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min = image.Point{}
+				return foldAllButton(gtx, th, &p.foldAll, all)
+			})
+		})
+	}
 	for _, g := range p.shown {
 		open := true
 		if heads {
-			open = p.query != "" || p.many() == p.turned[g.ID]
+			open = p.query != "" || !p.folded(u, g.ID)
 			out = append(out, func(gtx C) D { return p.head(gtx, u, g, open) })
 		}
 		if !open {
@@ -221,7 +297,12 @@ func (p *hostPicker) row(gtx C, u *UI, h store.Host) D {
 		p.hosts[h.ID] = c
 	}
 	tag, col := "", th.P.Success
-	if h.Critical {
+	if n, ok := u.data.Network(h.Net); ok && p.net != "" && n.ID != p.net {
+		tag, col = i18n.F("gw.moves", n.Name), th.P.TextMuted
+		if p.sel[h.ID] {
+			col = th.P.Warning
+		}
+	} else if h.Critical {
 		tag, col = i18n.T("host.critical"), th.P.Danger
 	} else if s := u.liveSession(h.ID); s != nil && s.connected() {
 		tag = i18n.T("many.open")

@@ -150,9 +150,9 @@ func (v *resultView) chipRow(gtx C, th *Theme, all int) D {
 func (sc *severalScreen) resultTitle() string {
 	if k := len(sc.run.parts); k > 1 {
 		if sc.send {
-			return i18n.F("many.group.send", i18n.Plural("many.groups", k))
+			return i18n.F("many.group.send", itoa(k))
 		}
-		return i18n.F("many.group.run", i18n.Plural("many.groups", k))
+		return i18n.F("many.group.run", itoa(k))
 	}
 	n := len(sc.run.rows)
 	if n == 1 {
@@ -217,22 +217,25 @@ func (sc *severalScreen) results(gtx C, u *UI) D {
 		if sc.rest.Clicked(gtx) && f.ended && f.left() > 0 {
 			sc.goOn(u)
 		}
-		if sc.change.Clicked(gtx) && f.ended {
-			sc.run = nil
-			return sc.Layout(gtx, u)
-		}
 	}
+	sc.showAll = *u.resultsOpen(sc.send)
+	sc.foldClicks(gtx, u)
 	for _, p := range f.parts {
-		if p.stop.Clicked(gtx) && !f.ended {
+		// The buttons lie on the row that folds, which gets their clicks too.
+		stop, retry, fold := p.stop.Clicked(gtx), p.retry.Clicked(gtx), p.fold.click.Clicked(gtx)
+		if stop && !f.ended {
 			p.stopAsked = true
 			f.stopPart(p)
 		}
-		if p.retry.Clicked(gtx) && p.view.n.failed+p.view.n.stopped > 0 {
+		if retry && p.view.n.failed+p.view.n.stopped > 0 {
 			sc.seen = false
 			if f.ended {
 				sc.stopAsked = false
 			}
 			f.again(p)
+		}
+		if fold && !stop && !retry {
+			p.fold.turn(!sc.partShown(p))
 		}
 	}
 	sc.look()
@@ -267,6 +270,25 @@ func (sc *severalScreen) results(gtx C, u *UI) D {
 	if len(f.rows) > 1 {
 		items = append(items, func(gtx C) D { return v.chipRow(gtx, th, len(f.rows)) })
 	}
+	foldable := len(f.rows) > 1 && (grouped || len(f.rows) <= fewServers) // many are few rows already
+	if foldable || f.ended {
+		items = append(items, func(gtx C) D {
+			return th.RowSpacing(gtx, layout.Middle, layout.SpaceBetween, rigid(func(gtx C) D {
+				switch {
+				case !foldable:
+					return D{}
+				case sc.allFolded():
+					return listAction(gtx, th, &sc.foldAll, icUnfoldAll, i18n.T("many.showall"))
+				}
+				return listAction(gtx, th, &sc.foldAll, icFoldAll, i18n.T("many.hideall"))
+			}), rigid(func(gtx C) D {
+				if !f.ended {
+					return D{}
+				}
+				return listAction(gtx, th, &sc.wipe, icDelete, i18n.T("many.wipe"))
+			}))
+		})
+	}
 	if len(f.rows) > fewServers {
 		v.find.Hint = i18n.T("many.search")
 		items = append(items, func(gtx C) D { return v.find.Layout(gtx, th) })
@@ -277,7 +299,11 @@ func (sc *severalScreen) results(gtx C, u *UI) D {
 		for i, p := range f.parts {
 			found += len(p.view.groups)
 			items = append(items, func(gtx C) D { return sc.partHead(gtx, u, i, p) })
-			items = append(items, sc.resultItems(gtx, u, &p.view)...)
+			if sc.partShown(p) {
+				for _, w := range sc.resultItems(gtx, u, &p.view) {
+					items = append(items, func(gtx C) D { return th.Inset(0, 0, 0, 16).Layout(gtx, w) })
+				}
+			}
 		}
 	} else {
 		items = append(items, sc.resultItems(gtx, u, v)...)
@@ -289,7 +315,11 @@ func (sc *severalScreen) results(gtx C, u *UI) D {
 	if !sc.send && f.ended {
 		tools = append(tools, barAction{&sc.copyAll, icCopy})
 	}
-	return u.actionPage(gtx, &sc.bar, &sc.resultList, sc.resultTitle(), sub, items, func(gtx C) D { return sc.resultButtons(gtx, th, n) }, tools...)
+	var action layout.Widget
+	if !f.ended || f.left() > 0 || n.failed+n.stopped > 0 && !grouped && !f.parts[0].gone {
+		action = func(gtx C) D { return sc.resultButtons(gtx, th, n) }
+	}
+	return u.actionPage(gtx, &sc.bar, &sc.resultList, sc.resultTitle(), sub, items, action, tools...)
 }
 
 // resultItems are the rows of v.
@@ -331,21 +361,17 @@ func (sc *severalScreen) resultButtons(gtx C, th *Theme, n fleetCount) D {
 		return button(gtx, th, &sc.stop, btnDanger, icClose, label)
 	}
 	left := f.left()
-	row := []layout.FlexChild{rigid(func(gtx C) D { return button(gtx, th, &sc.change, btnText, nil, i18n.T("many.change")) })}
-	failed := n.failed+n.stopped > 0 && !grouped // each group has its own button
+	var row []layout.FlexChild
+	failed := n.failed+n.stopped > 0 && !grouped && !f.parts[0].gone // each group has its own button
 	if failed {
 		kind := btnFilled
 		if left > 0 {
 			kind = btnText
 		}
-		row = append(row, spacerW(8), rigid(func(gtx C) D { return button(gtx, th, &sc.retry, kind, icRefresh, i18n.T("many.retry")) }))
+		row = append(row, rigid(func(gtx C) D { return button(gtx, th, &sc.retry, kind, icRefresh, i18n.T("many.retry")) }))
 	}
 	if left > 0 {
 		row = append(row, spacerW(8), rigid(func(gtx C) D { return button(gtx, th, &sc.rest, btnFilled, icTerminal, i18n.Plural("many.rest", left)) }))
-	}
-	if failed && left > 0 && gtx.Constraints.Max.X < gtx.Dp(520) { // three don't fit beside each other on a phone
-		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, row[4], spacerH(4),
-			rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, row[:3]...) }))
 	}
 	return th.Row(gtx, layout.Middle, row...)
 }
@@ -394,9 +420,7 @@ func (sc *severalScreen) groupRow(gtx C, u *UI, g resultGroup, c *widget.Clickab
 	case g.why != "":
 		below = func(gtx C) D { return reasonBox(gtx, th, g.why) }
 	}
-	return pressable(gtx, th, c, 16, func(gtx C) D {
-		return severalRow(gtx, th, func(gtx C) D { return drawIcon(gtx, ic, 24, col) }, i18n.Plural("many.srv", len(g.rows)), sub, tag, col, below)
-	})
+	return foldRow(gtx, th, func(gtx C) D { return drawIcon(gtx, ic, 24, col) }, i18n.Plural("many.srv", len(g.rows)), sub, tag, col, c, open, below)
 }
 
 func (sc *severalScreen) resultRow(gtx C, u *UI, r *fleetRow) D {
@@ -434,7 +458,27 @@ func (sc *severalScreen) resultRow(gtx C, u *UI, r *fleetRow) D {
 	case reason != "":
 		below = func(gtx C) D { return reasonBox(gtx, th, reason) }
 	}
-	return severalRow(gtx, th, func(gtx C) D { return drawIcon(gtx, ic, 24, col) }, r.host.Title(), r.host.Label(), tag, col, below)
+	if below == nil && sc.send && st == fleetDone {
+		below = func(gtx C) D {
+			return th.Inset(0, 8, 4, 48).Layout(gtx, func(gtx C) D {
+				return th.Col(gtx, rigid(func(gtx C) D { return th.Wrap(gtx, 13, filesTitle(r.part.files), th.P.TextSec) }),
+					rigid(func(gtx C) D { return th.Wrap(gtx, 13, i18n.Keep(r.part.folder()), th.P.TextSec) }))
+			})
+		}
+	}
+	lead := func(gtx C) D { return drawIcon(gtx, ic, 24, col) }
+	if below == nil {
+		return severalRow(gtx, th, lead, r.host.Title(), r.host.Label(), tag, col, nil)
+	}
+	open := sc.rowOpen(r)
+	if r.fold.click.Clicked(gtx) {
+		open = !open
+		r.fold.turn(open)
+	}
+	if !open {
+		below = nil
+	}
+	return foldRow(gtx, th, lead, r.host.Title(), r.host.Label(), tag, col, &r.fold.click, open, below)
 }
 
 // trustPage shows the keys of all new servers before anything is sent to them.

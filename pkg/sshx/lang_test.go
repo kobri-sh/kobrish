@@ -23,7 +23,7 @@ func TestShellLang(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(bin, "locale"), []byte("#!/bin/sh\nprintf 'C\\nPOSIX\\nen_US.utf8\\n'\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		srv.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
+		srv.SetEnv("PATH=" + bin + ":" + os.Getenv("PATH"))
 		confirms := 0
 		c, err := sshx.Dial(context.Background(), cfgFor(srv, &memKnown{m: map[string][2]string{}}, &confirms))
 		if err != nil {

@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"slices"
+	"strings"
 	"time"
 
 	"gioui.org/layout"
@@ -46,6 +48,9 @@ func (u *UI) layoutPage(gtx C, p Page) D {
 		u.impScr = importScreen{} // left: the password goes with it
 	}
 	u.leaveSeveral(p)
+	if p != PageGateways {
+		u.gwScr.choose(u)
+	}
 	if p != PageTransfers {
 		u.xferScr.entered = false
 	}
@@ -62,6 +67,8 @@ func (u *UI) layoutPage(gtx C, p Page) D {
 		return u.keysScr.Layout(gtx, u)
 	case PageTunnels:
 		return u.tunScr.Layout(gtx, u)
+	case PageGateways:
+		return u.gwScr.Layout(gtx, u)
 	case PageTransfers:
 		return u.xferScr.Layout(gtx, u)
 	case PageSettings:
@@ -147,14 +154,16 @@ func (u *UI) appBar(gtx C, st *appBarState, back bool, title, subtitle string, a
 	})
 }
 
-// drawerMenu exposes secondary destinations on phones.
+// drawerMenu has what the bar at the side has elsewhere, in the same order and
+// with the same names, and is the only place for it on a phone.
 func (u *UI) drawerMenu() {
 	m := &Menu{Title: i18n.T("app.name"), Subtitle: versionString(), Lead: drawIconW(icTerminal, 30)}
 	m.Items = []MenuItem{
 		{Icon: icKey, Label: i18n.T("nav.keys"), Action: func() { u.navigate(PageKeys) }},
 		{Icon: icSwap, Label: i18n.T("nav.tunnels"), Action: func() { u.navigate(PageTunnels) }},
+		{Icon: icVia, Label: i18n.T("nav.gateways"), Action: func() { u.navigate(PageGateways) }},
 		{Icon: icHistory, Label: i18n.T("nav.transfers"), Action: func() { u.navigate(PageTransfers) }},
-		{Icon: icTerminalRaw, Label: i18n.T("nav.commands"), Action: func() { u.navigate(PageRunMany) }},
+		{Icon: icTerminal, Label: i18n.T("nav.commands"), Action: func() { u.navigate(PageRunMany) }},
 		{Icon: icLock, Label: i18n.T("action.lock"), Action: u.lock},
 	}
 	u.openModal(m)
@@ -173,15 +182,25 @@ func drawIconW(ic Icon, size unit.Dp) Icon { return iconW{ic, size} }
 
 type homeScreen struct {
 	bar       appBarState
-	tiles     [4]widget.Clickable
 	searchBtn widget.Clickable
-	fab       widget.Clickable
 	addBtn    widget.Clickable
 	list      widget.List
+	drag      homeDrag
 	search    *Field
 	searching bool
 	hosts     map[string]*hostRowW
 	cats      catState
+	view      homeView
+}
+
+// homeView is where the item being laid out is on the page, for cards with
+// more folders than fit.
+type homeView struct {
+	h       int // of the page, 0 = not known
+	i       int
+	y       int  // of the item's top, or of its bottom if up
+	up      bool // it is above the ones laid out before
+	assumed map[int]int
 }
 
 type hostRowW struct {
@@ -192,6 +211,11 @@ type hostRowW struct {
 	fold    widget.Clickable // shows the saved folders
 	folders map[string]*folderRowW
 	drag    folderDrag
+	headH   int // of the card without the folders
+	rowH    int // of a folder, if there are many
+	rowFor  rowMetric
+	from    int // the folders drawn last
+	to      int
 }
 
 func (h *homeScreen) hostRow(id string) *hostRowW {
@@ -222,7 +246,6 @@ func (h *homeScreen) closeSearch() {
 }
 
 func (h *homeScreen) Layout(gtx C, u *UI) D {
-	th := u.th
 	if h.searchBtn.Clicked(gtx) {
 		if h.searching {
 			h.closeSearch()
@@ -233,63 +256,35 @@ func (h *homeScreen) Layout(gtx C, u *UI) D {
 	if u.tabsOnTop() { // the magnifier up there finds servers too
 		h.closeSearch()
 	}
-	if h.fab.Clicked(gtx) || h.addBtn.Clicked(gtx) {
+	if h.addBtn.Clicked(gtx) {
 		u.startNewHost()
 	}
-	for i, act := range []func(){func() { u.navigate(PageKeys) }, func() { u.navigate(PageTunnels) }, func() { u.navigate(PageTransfers) }, func() { u.navigate(PageRunMany) }} {
-		if h.tiles[i].Clicked(gtx) {
-			act()
-		}
-	}
-
 	u.hostSelClicks(gtx, u.chosenHosts())
+	h.drag.events(gtx, u)
 	items := h.items(u)
+	h.drag.follow(h)
 	chosen := u.chosenHosts()
-	return layout.Stack{}.Layout(gtx,
-		layout.Expanded(func(gtx C) D {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				rigid(func(gtx C) D {
-					if len(chosen) > 0 && u.class != expanded {
-						return u.hostSelTop(gtx, chosen)
-					}
-					var find []barAction
-					if !u.tabsOnTop() {
-						find = append(find, barAction{&h.searchBtn, icSearch})
-					}
-					title := i18n.T("app.name")
-					if u.class != compact {
-						title = i18n.T("home.servers")
-					}
-					return u.appBar(gtx, &h.bar, false, title, "", find...)
-				}),
-				rigid(func(gtx C) D {
-					if len(u.sessions) == 0 || u.tabsOnTop() {
-						return D{}
-					}
-					return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return u.serverStrip(gtx, false) })
-				}),
-				flexed(1, func(gtx C) D {
-					h.list.Axis = layout.Vertical
-					return th.List(gtx, &h.list, len(items), func(gtx C, i int) D {
-						return layout.Center.Layout(gtx, func(gtx C) D {
-							gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(920))
-							gtx.Constraints.Min.X = gtx.Constraints.Max.X
-							return th.Inset(0, 16, 0, 16).Layout(gtx, items[i])
-						})
-					})
-				}),
-				rigid(func(gtx C) D { return u.hostSelBottom(gtx, chosen) }),
-			)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		rigid(func(gtx C) D {
+			if len(chosen) > 0 && u.class != expanded {
+				return u.hostSelTop(gtx, chosen)
+			}
+			var find []barAction
+			if !u.tabsOnTop() {
+				find = append(find, barAction{&h.searchBtn, icSearch})
+			}
+			return u.appBar(gtx, &h.bar, false, i18n.T("home.servers"), "", find...)
 		}),
-		layout.Stacked(func(gtx C) D { return D{Size: gtx.Constraints.Max} }),
-		layout.Expanded(func(gtx C) D {
-			if len(chosen) > 0 || u.class != compact { // "Add Server" is in the bar at the side
+		rigid(func(gtx C) D {
+			if len(u.sessions) == 0 || u.tabsOnTop() {
 				return D{}
 			}
-			return th.Corner().Layout(gtx, func(gtx C) D {
-				return layout.UniformInset(20).Layout(gtx, func(gtx C) D { return fab(gtx, th, &h.fab, icAdd) })
-			})
+			return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return u.serverStrip(gtx, false) })
 		}),
+		flexed(1, func(gtx C) D {
+			return h.drag.list(gtx, u, h, items)
+		}),
+		rigid(func(gtx C) D { return u.hostSelBottom(gtx, chosen) }),
 	)
 }
 
@@ -301,23 +296,7 @@ func (h *homeScreen) items(u *UI) []layout.Widget {
 			return layout.Inset{Top: 10, Bottom: 8}.Layout(gtx, func(gtx C) D { return h.search.Layout(gtx, th) })
 		})
 	}
-	// Quick tiles, on phones: elsewhere the bar at the side has them.
-	if u.class == compact && !h.searching {
-		out = append(out, func(gtx C) D {
-			labels := []string{i18n.T("tile.keys"), i18n.T("tile.tunnel"), i18n.T("tile.transfers"), i18n.T("nav.commands")}
-			ics := []Icon{icKey, icSwap, icHistory, icTerminalRaw}
-			cols := [][3]color.NRGBA{th.P.TileKeys, th.P.TileTunnel, th.P.TileXfer, th.P.TileTerm}
-			children := make([]layout.FlexChild, 0, 7)
-			for i := range labels {
-				i := i
-				if i > 0 {
-					children = append(children, spacerW(10))
-				}
-				children = append(children, flexed(1, func(gtx C) D { return tile(gtx, th, &h.tiles[i], ics[i], labels[i], cols[i]) }))
-			}
-			return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return th.Row(gtx, layout.Start, children...) })
-		})
-	}
+	h.drag.first = len(out)
 	return append(out, h.serverItems(u)...)
 }
 
@@ -357,22 +336,21 @@ func (h *homeScreen) serverItems(u *UI) []layout.Widget {
 		})
 	}
 	groups, searching := h.groups(u)
+	h.drag.arrange(u, groups)
 	if searching && (len(groups) == 0 || len(groups[0].hosts) == 0) {
 		return append(out, func(gtx C) D {
 			gtx.Constraints.Min.Y = gtx.Dp(360)
 			return emptyState(gtx, th, icSearch, i18n.T("hosts.nomatch"), "", nil, "")
 		})
 	}
-	if !searching && u.class == compact { // elsewhere it is the title
-		out = append(out, func(gtx C) D { return sectionHeader(gtx, th, i18n.T("home.servers"), "", nil) })
-	}
+	h.drag.first += len(out)
 	out = append(out, h.cats.groupItems(u, groups, !searching, func(gtx C, host store.Host) D {
 		return u.hostCard(gtx, h.hostRow(host.ID), host)
 	})...)
 	if !searching {
 		out = append(out, func(gtx C) D { return h.cats.footer(gtx, u) })
 	}
-	return append(out, func(gtx C) D { return layout.Spacer{Height: 96}.Layout(gtx) })
+	return append(out, func(gtx C) D { return layout.Spacer{Height: 24}.Layout(gtx) })
 }
 
 // hostCard is a saved server row: tap connects and opens files, or selects
@@ -415,7 +393,7 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 										if !host.Favorite {
 											return D{}
 										}
-										return th.Inset(0, 0, 0, 6).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icStar, 16, th.P.TileXfer[2]) })
+										return th.Inset(0, 0, 0, 6).Layout(gtx, func(gtx C) D { return drawIcon(gtx, icStar, 16, th.P.Star) })
 									}),
 									rigid(func(gtx C) D {
 										i := slices.IndexFunc(u.sessions, func(s *Session) bool { return s.Host.ID == host.ID })
@@ -429,6 +407,9 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 							spacerH(2),
 							rigid(func(gtx C) D {
 								sub := host.Label()
+								if v := u.viaLabel(host); v != "" && !u.mobile() {
+									sub = i18n.Dots(sub, v)
+								}
 								if th.RTL && !th.Fits(gtx, 13, sub) { // cut within the address, whose end would swap sides
 									return th.Name(gtx, 13, sub, th.P.TextSec, false)
 								}
@@ -436,6 +417,13 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 									sub = i18n.Dots(sub, i18n.Ago(host.LastUsed, u.now))
 								}
 								return th.Text(gtx, 13, sub, th.P.TextSec, false)
+							}),
+							rigid(func(gtx C) D { // no room beside the address on a phone
+								v := u.viaLabel(host)
+								if v == "" || !u.mobile() {
+									return D{}
+								}
+								return th.Text(gtx, 13, v, th.P.TextSec, false)
 							}),
 						)
 					}),
@@ -455,10 +443,15 @@ func (u *UI) hostCard(gtx C, r *hostRowW, host store.Host) D {
 			})
 		}
 		return card(gtx, th, func(gtx C) D {
+			r.headH = 1 << 20
 			if len(folders) == 0 {
 				return head(gtx)
 			}
-			parts := []layout.FlexChild{rigid(head)}
+			parts := []layout.FlexChild{rigid(func(gtx C) D {
+				d := head(gtx)
+				r.headH = d.Size.Y
+				return d
+			})}
 			if u.class == compact {
 				parts = append(parts, rigid(func(gtx C) D { return u.foldersLine(gtx, r, host.ID, len(folders), !selecting) }))
 			}
@@ -478,8 +471,16 @@ func (u *UI) hostMenu(host store.Host) {
 		{Icon: icTerminal, Label: i18n.T("hosts.terminal"), Action: func() { u.connect(host, func(s *Session) { s.showShell("") }) }},
 		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.hostServices(host) }},
 		{Icon: icEdit, Label: i18n.T("action.edit"), Action: func() { u.editHost(host) }},
-		{Icon: icCopy, Label: i18n.T("hosts.duplicate"), Action: func() {
-			if !u.roomToSave() {
+	}}
+	m.Items = append(m.Items, MenuItem{Icon: icVia, Label: i18n.T("via.menu"), Action: func() { u.hostVia(host.ID) }})
+	if u.proFeatures() {
+		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
+			u.pickCategory(host.Title(), host.Category, func(id string) { u.setCategory(host.ID, id) })
+		}})
+	}
+	m.Items = append(m.Items,
+		MenuItem{Icon: icCopy, Label: i18n.T("hosts.duplicate"), Action: func() {
+			if !u.roomToSave() || host.Net != "" && !u.roomVia("") {
 				return
 			}
 			c := host
@@ -487,28 +488,27 @@ func (u *UI) hostMenu(host store.Host) {
 			u.data.PutHost(c)
 			u.save()
 		}},
-		{Icon: star, Label: fav, Action: func() { u.setFavorite(host.ID, !host.Favorite) }},
-	}}
-	// One that tries to come back can be told to stop, too.
-	if i := slices.IndexFunc(u.sessions, func(s *Session) bool {
-		return s.Host.ID == host.ID && (s.State == sConnected || s.State == sConnecting || s.retrying)
-	}); i >= 0 {
-		s := u.sessions[i]
-		m.Items = append(m.Items, MenuItem{Icon: icPower, Label: i18n.T("hosts.disconnect"), Action: func() {
-			if u.hasSession(s) {
-				u.askClose(s)
-			}
-		}})
-	}
-	if u.proFeatures() {
-		m.Items = append(m.Items, MenuItem{Icon: icLabel, Label: i18n.T("cat.move"), Action: func() {
-			u.pickCategory(host.Title(), host.Category, func(id string) { u.setCategory(host.ID, id) })
-		}})
+		MenuItem{Icon: star, Label: fav, Action: func() { u.setFavorite(host.ID, !host.Favorite) }},
+	)
+	if u.mobile() { // a finger that drags scrolls the page
+		groups, _ := u.home.groups(u)
+		m.Items = append(m.Items, u.moveItems(host, groups)...)
 	}
 	if u.hostsSelectable() {
 		m.Items = append(m.Items, MenuItem{Icon: icCheck, Label: i18n.T("hosts.select"), Action: func() {
 			u.hostSel.set(true, host.ID)
 			u.hostSel.anchor = host.ID
+		}})
+	}
+	// One that tries to come back can be told to stop, too.
+	if i := slices.IndexFunc(u.sessions, func(s *Session) bool {
+		return s.Host.ID == host.ID && (s.State == sConnected || s.State == sConnecting || s.retrying)
+	}); i >= 0 {
+		s := u.sessions[i]
+		m.Items = append(m.Items, MenuItem{Icon: icPower, Label: i18n.T("hosts.disconnect"), Danger: true, Action: func() {
+			if u.hasSession(s) {
+				u.askClose(s)
+			}
 		}})
 	}
 	m.Items = append(m.Items,
@@ -559,7 +559,46 @@ func hostLess(a, b store.Host) bool {
 	if a.Favorite != b.Favorite {
 		return a.Favorite
 	}
-	return lower(a.Title()) < lower(b.Title())
+	if a.Order != b.Order {
+		return b.Order == 0 || a.Order != 0 && a.Order < b.Order
+	}
+	return nameCmp(a.Title(), b.Title()) < 0
+}
+
+// nameCmp compares names without case, and numbers in them by value: .19 comes
+// before .122.
+func nameCmp(a, b string) int {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if digit(a[i]) && digit(b[j]) {
+			si, sj := i, j
+			for i < len(a) && digit(a[i]) {
+				i++
+			}
+			for j < len(b) && digit(b[j]) {
+				j++
+			}
+			x, y := strings.TrimLeft(a[si:i], "0"), strings.TrimLeft(b[sj:j], "0")
+			if c := cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(x, y)); c != 0 {
+				return c
+			}
+			continue
+		}
+		if c := cmp.Compare(lowByte(a[i]), lowByte(b[j])); c != 0 {
+			return c
+		}
+		i, j = i+1, j+1
+	}
+	return cmp.Compare(len(a)-i, len(b)-j)
+}
+
+func digit(c byte) bool { return c >= '0' && c <= '9' }
+
+func lowByte(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + 32
+	}
+	return c
 }
 
 func lower(s string) string {

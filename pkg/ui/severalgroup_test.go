@@ -65,12 +65,11 @@ func addWork(e *shotEnv, sc *severalScreen, cmd string, hosts ...store.Host) {
 	sc.addBtn.Click()
 	e.frame(1280, 800)
 	sc.cmd.Editor.SetText(cmd)
+	clear(sc.pick.sel) // those of the one before
 	for _, h := range hosts {
 		sc.pick.sel[h.ID] = true
 	}
 	sc.pick.dirty = true
-	e.frame(1280, 800)
-	sc.doneBtn.Click()
 	e.frame(1280, 800)
 }
 
@@ -83,36 +82,44 @@ func TestCommandGroups(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "log")
 	sc.cmd.Editor.SetText("echo one >> " + log)
 	addWork(e, sc, "echo two >> "+log, hosts[3], hosts[4])
-	if len(sc.groups) != 2 || sc.editing {
-		t.Fatal(len(sc.groups), sc.editing)
+	if len(sc.groups) != 2 || sc.shut || sc.severalGroup != sc.groups[1] {
+		t.Fatal(len(sc.groups), sc.shut)
 	}
-	// Leaving one where nothing was chosen, and another where something was.
+	// A new command is for the same servers, and starts folding the others.
 	sc.addBtn.Click()
 	e.frame(1280, 800)
-	if !sc.editing || len(sc.groups) != 3 {
-		t.Fatal("no page of its own")
+	if len(sc.groups) != 3 || sc.severalGroup != sc.groups[2] || hostIDs(sc.pick.picked) != hostIDs(sc.groups[1].pick.picked) || len(sc.pick.picked) != 2 {
+		t.Fatal("a new command", len(sc.groups), len(sc.pick.picked))
 	}
-	u.goBack()
-	e.frame(1280, 800)
-	if u.page != PageRunMany || len(sc.groups) != 2 || sc.editing {
-		t.Fatal("an empty group stays", len(sc.groups))
+	sc.pick.sel["other"] = true
+	if sc.groups[1].pick.sel["other"] {
+		t.Fatal("both change")
 	}
-	addWork(e, sc, "", hosts[2]) // Done isn't there without a command
-	if !sc.editing {
-		t.Fatal("done without a command")
-	}
-	u.goBack()
-	e.frame(1280, 800)
+	// One without a command holds up the start, and is gone once the page was left.
 	sc.goBtn.Click()
 	e.frame(1280, 800)
-	if len(sc.groups) != 3 || sc.run != nil {
+	if sc.run != nil {
 		t.Fatal("started with something missing")
 	}
-	sc.groups[2].card.Click()
+	u.navigateRoot(PageHome)
 	e.frame(1280, 800)
-	sc.cmd.Editor.SetText("echo three >> " + log)
-	sc.doneBtn.Click()
+	u.navigateRoot(PageRunMany)
 	e.frame(1280, 800)
+	if len(sc.groups) != 2 {
+		t.Fatal("an empty one stays")
+	}
+	// Folding and opening.
+	sc.groups[0].card.Click()
+	e.frame(1280, 800)
+	if sc.shut || sc.severalGroup != sc.groups[0] {
+		t.Fatal("not opened")
+	}
+	sc.groups[0].card.Click()
+	e.frame(1280, 800)
+	if !sc.shut {
+		t.Fatal("not folded")
+	}
+	addWork(e, sc, "echo three >> "+log, hosts[2])
 	if sc.sum.all != 5 || !strings.Contains(sc.sum.twice, hosts[2].Title()) || sc.sum.try != 3 {
 		t.Fatalf("%+v", sc.sum)
 	}
@@ -121,7 +128,7 @@ func TestCommandGroups(t *testing.T) {
 	addWork(e, sc, "true", hosts[0])
 	sc.addBtn.Click()
 	e.frame(1280, 800)
-	if len(sc.groups) != maxGroups || sc.editing {
+	if len(sc.groups) != maxGroups {
 		t.Fatal(len(sc.groups))
 	}
 	for range 2 {
@@ -166,16 +173,16 @@ func TestCommandGroups(t *testing.T) {
 	if txt := sc.run.text(); !strings.Contains(txt, "$ echo two") {
 		t.Fatal(txt)
 	}
-	sc.change.Click()
+	u.goBack()
 	e.frame(1280, 800)
-	if sc.run != nil || len(sc.groups) != 3 {
+	if !sc.aside || len(sc.groups) != 3 {
 		t.Fatal("change")
 	}
 	// Without a trial all of it is asked about.
 	sc.first.Value = false
 	sc.goBtn.Click()
 	e.frame(1280, 800)
-	if d, ok := u.modal.(*Dialog); !ok || sc.run != nil || d.Title != i18n.Plural("many.group.ask", 5) {
+	if d, ok := u.modal.(*Dialog); !ok || !sc.aside || d.Title != i18n.Plural("many.group.ask", 5) {
 		t.Fatal("not asked")
 	}
 	u.goBack()
@@ -183,13 +190,13 @@ func TestCommandGroups(t *testing.T) {
 		sc.groups[1].del.Click()
 		e.frame(1280, 800)
 	}
-	if len(sc.groups) != 1 || sc.editing || sc.cmd.Text() != "echo one >> "+log {
+	if len(sc.groups) != 1 || sc.cmd.Text() != "echo one >> "+log {
 		t.Fatal("not a single one again")
 	}
 	u.navigateRoot(PageHome)
 	e.frame(1280, 800)
-	if sc.open {
-		t.Fatal("kept")
+	if sc.run == nil || !sc.aside {
+		t.Fatal("the last results are gone")
 	}
 }
 
@@ -202,7 +209,7 @@ func TestGroupsTogether(t *testing.T) {
 	u.openSeveral(false, hosts)
 	e.frame(1280, 800)
 	sc.first.Value = false
-	sc.number.Editor.SetText("4")
+	together(sc, u, "4")
 	sc.cmd.Editor.SetText("sleep 0.1")
 	addWork(e, sc, "sleep 0.05", hosts...)
 	addWork(e, sc, "true", hosts...)
@@ -277,7 +284,7 @@ func TestGroupStops(t *testing.T) {
 	u.openSeveral(false, hosts[:1])
 	e.frame(1280, 800)
 	sc.first.Value = false
-	sc.number.Editor.SetText("3")
+	together(sc, u, "3")
 	sc.cmd.Editor.SetText("while ! test -e " + mark + "; do sleep 0.05; done")
 	addWork(e, sc, "exit 7", hosts[3:]...) // twelve: ten fail, then it waits
 	addWork(e, sc, "sleep 30", hosts[1], hosts[2])
@@ -388,11 +395,9 @@ func TestUploadGroups(t *testing.T) {
 	sc.addBtn.Click()
 	frame()
 	fill("b.txt", d2, hosts[1], hosts[2])
-	sc.doneBtn.Click()
-	frame()
 	copies := func() int { l, _ := filepath.Glob(filepath.Join(u.plat.CacheDir, pickedPrefix+"*")); return len(l) }
-	if copies() != 2 || sc.editing || sc.sum.all != 2 {
-		t.Fatal(copies(), sc.editing, sc.sum.all)
+	if copies() != 2 || sc.sum.all != 2 {
+		t.Fatal(copies(), sc.sum.all)
 	}
 	sc.taken = takenAsk
 	sc.number.Editor.SetText("1")
@@ -463,7 +468,7 @@ func TestGroupsThousand(t *testing.T) {
 }
 
 func (f *fleet) work0(t *testing.T) {
-	f.u.data.Settings.AtOnce = 1000
+	f.u.data.Settings.CommandTogether, f.u.data.Settings.CommandAtOnce = true, 1000
 	start, done := time.Now(), make(chan struct{})
 	for _, r := range f.rows {
 		r.cfgErr = plainErr("no")
@@ -541,6 +546,12 @@ func (u *UI) groupShots(e *shotEnv, tag string, w, h int) {
 			for _, h := range x.hosts {
 				sc.pick.sel[h.ID] = true
 			}
+			if i > 0 && !send {
+				clear(sc.pick.sel)
+				for _, h := range x.hosts {
+					sc.pick.sel[h.ID] = true
+				}
+			}
 			sc.pick.dirty = true
 			e.frame(w, h)
 			if i == 0 {
@@ -550,7 +561,7 @@ func (u *UI) groupShots(e *shotEnv, tag string, w, h int) {
 			if i == 1 {
 				e.shoot(tag+k+"2", w, h)
 			}
-			sc.leaveGroup()
+			sc.shut = i == len(works)-1
 		}
 		e.shoot(tag+k+"3", w, h)
 		sc.list.Position.First, sc.list.Position.BeforeEnd = 99, true

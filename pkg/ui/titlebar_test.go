@@ -124,6 +124,7 @@ func TestSearchPanel(t *testing.T) {
 	p.frames()
 	var n [4]int
 	secs := map[int]int{}
+	u.data.Settings.SwitchFolds = map[string]bool{store.FoldOpen: false, store.FoldSaved: false, store.FoldFolders: false}
 	for _, r := range sw.build(u, nil, &n) {
 		if r.item() {
 			secs[r.sec]++

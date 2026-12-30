@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -331,7 +333,11 @@ func (d *Data) shared() *Data {
 	st := &s.Settings
 	st.DownloadDir, st.TermDock, st.FolderCounts = "", "", ""
 	st.DownloadAuto, st.OneClick, st.StatsOpen = false, false, false
-	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin, st.AtOnce = 0, 0, 0, 0
+	st.TermDockWidth, st.TermDockHeight, st.BgCloseMin = 0, 0, 0
+	st.UploadTogether, st.UploadAtOnce, st.UploadFolds = false, 0, nil
+	st.CommandTogether, st.CommandAtOnce, st.CommandFolds = false, 0, nil
+	st.HomeFolds, st.GatewayFolds, st.SwitchFolds, st.OpenNetworks = nil, nil, nil, nil
+	st.UploadOpen, st.CommandOpen, st.QueueOpen = false, false, false
 	st.FoldedCats, st.OpenFolders, st.StartFresh = nil, nil, false
 	return s
 }
@@ -356,10 +362,14 @@ func (d *Data) applyShared(m *Data) {
 	m = copyData(m)
 	keep := d.Settings
 	d.Hosts, d.Keys, d.Tunnels, d.Bookmarks, d.KnownHosts = m.Hosts, m.Keys, m.Tunnels, m.Bookmarks, m.KnownHosts
-	d.Categories = m.Categories
+	d.Categories, d.Networks = m.Categories, m.Networks
 	s := m.Settings
 	s.DownloadDir, s.TermDock, s.FolderCounts = keep.DownloadDir, keep.TermDock, keep.FolderCounts
-	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin, s.AtOnce = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin, keep.AtOnce
+	s.TermDockWidth, s.TermDockHeight, s.BgCloseMin = keep.TermDockWidth, keep.TermDockHeight, keep.BgCloseMin
+	s.UploadTogether, s.UploadAtOnce, s.UploadFolds = keep.UploadTogether, keep.UploadAtOnce, keep.UploadFolds
+	s.CommandTogether, s.CommandAtOnce, s.CommandFolds = keep.CommandTogether, keep.CommandAtOnce, keep.CommandFolds
+	s.HomeFolds, s.GatewayFolds, s.SwitchFolds, s.OpenNetworks = keep.HomeFolds, keep.GatewayFolds, keep.SwitchFolds, keep.OpenNetworks
+	s.UploadOpen, s.CommandOpen, s.QueueOpen = keep.UploadOpen, keep.CommandOpen, keep.QueueOpen
 	s.FoldedCats, s.OpenFolders, s.StartFresh = keep.FoldedCats, keep.OpenFolders, keep.StartFresh
 	s.DownloadAuto, s.OneClick, s.StatsOpen = keep.DownloadAuto, keep.OneClick, keep.StatsOpen
 	d.Settings = s
@@ -385,21 +395,53 @@ func adoptIDs(mine, theirs *Data) map[string]string {
 			mine.Keys[i].ID = id
 		}
 	}
-	hostKey := func(h Host) string { return strings.ToLower(h.Addr) + "\x00" + itoa(h.Port) + "\x00" + h.User }
-	hosts := map[string]string{}
-	for _, h := range theirs.Hosts {
-		hosts[hostKey(h)] = h.ID
-	}
+	login := func(h Host) string { return strings.ToLower(h.Addr) + "\x00" + itoa(h.Port) + "\x00" + h.User }
+	// First the servers that are reached directly, gateways among them; then the
+	// networks, by a gateway or the name both have; then the servers in them, since
+	// two networks may use the same private addresses.
 	hostIDs := map[string]string{}
-	for i, h := range mine.Hosts {
-		if id, ok := hosts[hostKey(h)]; ok && id != h.ID {
-			hostIDs[h.ID] = id
-			mine.Hosts[i].ID = id
+	match := func(behind bool) {
+		there := map[string]string{}
+		for _, h := range theirs.Hosts {
+			if (h.Net != "") == behind {
+				there[login(h)+"\x00"+h.Net] = h.ID
+			}
 		}
-		if id, ok := keyIDs[h.KeyID]; ok {
-			mine.Hosts[i].KeyID = id
+		for i, h := range mine.Hosts {
+			if id, ok := there[login(h)+"\x00"+h.Net]; ok && (h.Net != "") == behind && id != h.ID {
+				hostIDs[h.ID] = id
+				mine.Hosts[i].ID = id
+			}
 		}
 	}
+	match(false)
+	nets := map[string]string{}
+	for i := range mine.Networks {
+		n := &mine.Networks[i]
+		for j, g := range n.Gates {
+			n.Gates[j] = cmp.Or(hostIDs[g], g)
+		}
+		for _, t := range theirs.Networks {
+			if t.ID == n.ID || sameName(t.Name, n.Name) || slices.ContainsFunc(n.Gates, func(g string) bool { return slices.Contains(t.Gates, g) }) {
+				nets[n.ID] = t.ID
+				n.ID = t.ID
+				break
+			}
+		}
+	}
+	mine.Networks = uniqueNetworks(mine.Networks)
+	for i := range mine.Hosts {
+		h := &mine.Hosts[i]
+		h.Net = cmp.Or(nets[h.Net], h.Net)
+		h.KeyID = cmp.Or(keyIDs[h.KeyID], h.KeyID)
+	}
+	for i := range mine.KnownHosts {
+		if addr, net := SplitNetHost(mine.KnownHosts[i].Host); nets[net] != "" {
+			mine.KnownHosts[i].Host = NetHost(addr, nets[net])
+		}
+	}
+	match(true)
+	matchAcross(mine, theirs, hostIDs, login)
 	for i, t := range mine.Tunnels {
 		if id, ok := hostIDs[t.HostID]; ok {
 			mine.Tunnels[i].HostID = id
@@ -413,6 +455,60 @@ func adoptIDs(mine, theirs *Data) map[string]string {
 	return hostIDs
 }
 
+// matchAcross is for a server that one device reaches directly and the other through
+// a gateway, as with a VPN that only one of them has. It is the same one if there is
+// no other with its login and no other key was trusted. It stays behind the gateway,
+// which tries directly first from then on, so that it works on both devices.
+func matchAcross(mine, theirs *Data, hostIDs map[string]string, login func(Host) string) {
+	index := func(d *Data) map[string][]int {
+		m := map[string][]int{}
+		for i, h := range d.Hosts {
+			m[login(h)] = append(m[login(h)], i)
+		}
+		return m
+	}
+	there := index(theirs)
+	for l, is := range index(mine) {
+		js := there[l]
+		if len(is) != 1 || len(js) != 1 {
+			continue
+		}
+		m, t := &mine.Hosts[is[0]], theirs.Hosts[js[0]]
+		if m.ID == t.ID || (m.Net == "") == (t.Net == "") {
+			continue
+		}
+		net, direct, from := m.Net, theirs, theirs
+		if net == "" {
+			net, direct = t.Net, mine
+		} else {
+			from = mine
+		}
+		n, ok := from.Network(net)
+		if _, taken := mine.Host(t.ID); !ok || taken || mine.IsGate(m.ID) || theirs.IsGate(t.ID) {
+			continue
+		}
+		pin, known := direct.KnownHost(m.hostPort())
+		name := NetHost(m.hostPort(), net)
+		k, pinned := mine.KnownHost(name)
+		if !pinned {
+			k, pinned = theirs.KnownHost(name)
+		}
+		if known && pinned && k.Key != pin.Key {
+			continue
+		}
+		if known && !pinned {
+			pin.Host = name
+			mine.PutKnownHost(pin)
+		}
+		if _, ok := mine.Network(net); !ok {
+			mine.Networks = append(mine.Networks, n)
+		}
+		mine.EditNetwork(net, func(n *Network) { n.Auto = true })
+		hostIDs[m.ID] = t.ID
+		m.ID = t.ID
+	}
+}
+
 // joinBase is what a device that joins (mine, after adoptIDs) is merged against. What the devices
 // already syncing say wins, for the settings and for each server, key and trusted host key both
 // have: a new device must not change how the others log in, or which server they trust. It only
@@ -423,6 +519,7 @@ func joinBase(mine, theirs *Data) *Data {
 		Hosts:      joinItems(mine.Hosts, theirs.Hosts, hostID),
 		Keys:       joinItems(mine.Keys, theirs.Keys, keyID),
 		KnownHosts: joinItems(mine.KnownHosts, theirs.KnownHosts, knownHostID),
+		Networks:   joinItems(mine.Networks, theirs.Networks, networkID),
 	}
 }
 
@@ -588,4 +685,16 @@ func (d *Data) SyncPending() bool {
 	}
 	b, err := json.Marshal(d.shared())
 	return err == nil && string(b) != d.Sync.Base
+}
+
+// uniqueNetworks drops networks that turned out to be the same as one before.
+func uniqueNetworks(list []Network) (out []Network) {
+	seen := map[string]bool{}
+	for _, n := range list {
+		if !seen[n.ID] {
+			seen[n.ID] = true
+			out = append(out, n)
+		}
+	}
+	return out
 }

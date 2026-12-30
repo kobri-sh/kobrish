@@ -19,6 +19,7 @@ import (
 
 type anyKnown struct{}
 
+func (anyKnown) Elsewhere(string, string) bool        { return false }
 func (anyKnown) Lookup(string) (string, string, bool) { return "", "", false }
 func (anyKnown) Pin(string, string, string, string)   {}
 
@@ -221,6 +222,7 @@ func TestCancel(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(1)
 	var final sftpx.JobView
+	var mu sync.Mutex // the job and Cancel report from their own goroutines
 	started := make(chan struct{})
 	id := q.Add("slow", "h", "/", false, func(ctx context.Context, j *sftpx.Job) error {
 		close(started)
@@ -228,6 +230,8 @@ func TestCancel(t *testing.T) {
 		return ctx.Err()
 	})
 	q.OnChange = func() {
+		mu.Lock()
+		defer mu.Unlock()
 		for _, v := range q.Jobs() {
 			if v.ID == id && v.State == sftpx.Canceled && final.ID == 0 {
 				final = v

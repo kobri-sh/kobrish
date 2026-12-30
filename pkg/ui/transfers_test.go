@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,6 @@ func TestUploadTab(t *testing.T) {
 	dst := t.TempDir()
 	sc.dir.Editor.SetText(dst)
 	sc.taken = takenReplace
-	u.setAtOnce(1)
 	sc.number.Editor.SetText("1")
 	sc.filesBtn.Click()
 	wait("files", func() bool { return len(sc.files) == 1 })
@@ -62,10 +62,10 @@ func TestUploadTab(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	e.frame(1280, 800)
-	// Back goes to the history, then to Home.
+	// Back goes to what was chosen, then to Home.
 	u.goBack()
 	e.frame(1280, 800)
-	if u.page != PageTransfers || u.xferScr.tab != tabHistory || sc.run != nil {
+	if u.page != PageTransfers || u.xferScr.tab != tabUpload || !sc.aside || len(sc.files) != 1 || len(sc.pick.picked) != 1 {
 		t.Fatal("back")
 	}
 	u.goBack()
@@ -218,7 +218,7 @@ func TestStopsAfterTen(t *testing.T) {
 	for _, goOn := range []bool{false, true} {
 		u.openSeveral(false, hosts)
 		sc.first.Value = false
-		sc.number.Editor.SetText("3")
+		together(sc, u, "3")
 		sc.cmd.Editor.SetText("exit 7")
 		e.frame(1280, 800)
 		sc.goBtn.Click()
@@ -267,7 +267,7 @@ func TestUploadToThousand(t *testing.T) {
 	sc.taken = takenReplace
 	sc.filesBtn.Click()
 	wait("files", func() bool { return len(sc.files) == 1 })
-	sc.number.Editor.SetText(itoa(N))
+	together(sc, u, itoa(N))
 	sc.pick.all.Click()
 	e.frame(1280, 800)
 	start := time.Now()
@@ -346,7 +346,10 @@ func TestCommandsPage(t *testing.T) {
 	u.plat.ProState = func() ProState { return ProState{Bought: bought, TrialEnd: time.Now().Add(time.Hour)} }
 	u.navigateRoot(PageHome)
 	e.frame(360, 740)
-	u.home.tiles[3].Click()
+	u.drawerMenu()
+	items := u.modal.(*Menu).Items
+	items[slices.IndexFunc(items, func(it MenuItem) bool { return it.Label == i18n.T("nav.commands") })].Action()
+	u.closeModal()
 	e.frame(360, 1600)
 	e.frame(360, 1600)
 	if u.page != PageRunMany || len(sc.pick.picked) != 0 || u.modal != nil || sc.cmd.Text() != "" {
@@ -391,7 +394,7 @@ func TestCommandOnThousand(t *testing.T) {
 	sc.pick.all.Click()
 	sc.cmd.Editor.SetText("echo active")
 	sc.first.Value = false
-	sc.number.Editor.SetText("1000")
+	together(sc, u, "1000")
 	e.frame(1280, 800)
 	sc.goBtn.Click()
 	e.frame(1280, 800)

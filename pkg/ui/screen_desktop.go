@@ -610,7 +610,7 @@ func (u *UI) tableRow(gtx C, b *Browser, e sftpx.Entry) D {
 const finishedFor = 8 * time.Second
 
 // queuePanel lists active and recent transfers ("Transfer Queue"). Its title
-// line folds and unfolds the list; folded (the default when tight) it shows
+// line folds and unfolds the list; folded (the default, kept as the user leaves it) it shows
 // the overall progress. room is the height (px) it may take.
 func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int) D {
 	th := u.th
@@ -620,10 +620,11 @@ func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if f.queueFold.Clicked(gtx) {
-		f.queueOpen[tight] = !f.queueIsOpen(tight)
+		u.data.Settings.QueueOpen = !u.data.Settings.QueueOpen
+		u.save()
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	open := f.queueIsOpen(tight)
+	open := u.data.Settings.QueueOpen
 	n, rate := u.queue.Active()
 	finished, failed := 0, 0
 	var done, total int64
@@ -710,18 +711,6 @@ func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int
 			return th.Col(gtx, children...)
 		})
 	})
-}
-
-// queueIsOpen reports whether the queue is unfolded: the user's choice, kept
-// separately for the roomy and the tight layout.
-func (f *filesScreen) queueIsOpen(tight bool) bool {
-	if v, ok := f.queueOpen[tight]; ok {
-		return v
-	}
-	if f.queueOpen == nil {
-		f.queueOpen = map[bool]bool{}
-	}
-	return !tight
 }
 
 func (f *filesScreen) qrow(id int) *queueRowW {

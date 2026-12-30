@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/kobri-sh/kobrish/pkg/i18n"
+	"github.com/kobri-sh/kobrish/pkg/store"
 )
 
 // TestSavedFolders: the bookmark beside the path saves the open folder, goes
@@ -81,6 +82,7 @@ func TestSavedFoldersPro(t *testing.T) {
 	if it.Action(); !offered() || it.Label != i18n.T("fold.save") || len(u.data.Bookmarks) != 1 {
 		t.Error("saving is free, or what was saved is lost")
 	}
+	u.data.Settings.SwitchFolds = map[string]bool{store.FoldFolders: false}
 	u.openSwitcher(swAll)
 	sw := p.switcher()
 	u.modal = nil

@@ -94,6 +94,9 @@ func (u *UI) confirmTyped(title, msg, ok, name string, onOK func()) {
 // confirmDeleteHost asks before a saved server is deleted.
 func (u *UI) confirmDeleteHost(h store.Host, onOK func()) {
 	title, msg := i18n.T("hosts.deletetitle"), i18n.F("hosts.deletemsg", h.Title())
+	if n := u.cutOff(func(id string) bool { return id == h.ID }); n > 0 {
+		msg += "\n\n" + i18n.Plural("via.behind", n)
+	}
 	if h.Critical {
 		u.confirmTyped(title, msg, i18n.T("action.delete"), h.Title(), onOK)
 		return

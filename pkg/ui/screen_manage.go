@@ -23,8 +23,7 @@ import (
 
 // pageScaffold draws an app bar and a centered, scrolling column of items.
 func (u *UI) pageScaffold(gtx C, bar *appBarState, list *widget.List, title, sub string, items []layout.Widget, fabClick *widget.Clickable, actions ...barAction) D {
-	sc := u.severalNow()
-	back := u.class != compact || !isRootPage(u.page) || sc != nil && sc.editing // beside the rail every page has an arrow to Home
+	back := u.class != compact || !isRootPage(u.page) // beside the rail every page has an arrow to Home
 	return u.pageWithBar(gtx, list, items, fabClick, func(gtx C) D { return u.appBar(gtx, bar, back, title, sub, actions...) })
 }
 
@@ -157,12 +156,6 @@ func (k *keysScreen) btn(id string) *moreBtn {
 
 func (k *keysScreen) Layout(gtx C, u *UI) D {
 	th := u.th
-	if k.fab.Clicked(gtx) {
-		u.openModal(&Menu{Title: i18n.T("nav.keys"), Items: []MenuItem{
-			{Icon: icAdd, Label: i18n.T("keys.generate"), Action: func() { u.generateKeyDialog(nil) }},
-			{Icon: icDownload, Label: i18n.T("keys.import"), Action: func() { u.importKeyDialog(nil) }},
-		}})
-	}
 	if k.gen.Clicked(gtx) {
 		u.generateKeyDialog(nil)
 	}
@@ -173,13 +166,11 @@ func (k *keysScreen) Layout(gtx C, u *UI) D {
 	if len(u.data.Keys) == 0 {
 		items = append(items, func(gtx C) D {
 			gtx.Constraints.Min.Y = gtx.Dp(340)
-			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				rigid(func(gtx C) D {
-					return emptyState(gtx, th, icKey, i18n.T("keys.empty"), i18n.T("keys.emptyhint"), &k.gen, i18n.T("keys.generate"))
-				}),
-				rigid(func(gtx C) D { return button(gtx, th, &k.im, btnText, nil, i18n.T("keys.import")) }),
-			)
+			return emptyStateBtn(gtx, th, icKey, i18n.T("keys.empty"), i18n.T("keys.emptyhint"), &k.gen, icAdd, i18n.T("keys.generate"),
+				func(gtx C) D { return button(gtx, th, &k.im, btnOutline, icDownload, i18n.T("keys.import")) })
 		})
+	} else {
+		items = append(items, addRow(th, addBtn{&k.gen, icAdd, i18n.T("keys.generate")}, addBtn{&k.im, icDownload, i18n.T("keys.import")}))
 	}
 	query := ""
 	if len(u.data.Keys) > fewKeys {
@@ -215,7 +206,7 @@ func (k *keysScreen) Layout(gtx C, u *UI) D {
 	if len(u.data.Keys) > 0 {
 		sub = i18n.Plural("keys.count", len(u.data.Keys))
 	}
-	return u.pageScaffold(gtx, &k.bar, &k.list, i18n.T("nav.keys"), sub, items, &k.fab)
+	return u.pageScaffold(gtx, &k.bar, &k.list, i18n.T("nav.keys"), sub, items, nil)
 }
 
 func (u *UI) keyMenu(k store.Key) {
@@ -638,12 +629,33 @@ func (u *UI) keyByFingerprint(fp string) (store.Key, bool) {
 
 // --- tunnels -----------------------------------------------------------------------------
 
+// addBtn is a button of addRow.
+type addBtn struct {
+	click *widget.Clickable
+	icon  Icon
+	label string
+}
+
+// addRow is what can be added on a page, above its list: the same on all of them.
+// (With nothing in the list, emptyState has the buttons.)
+func addRow(th *Theme, bs ...addBtn) layout.Widget {
+	return func(gtx C) D {
+		return th.Start().Layout(gtx, func(gtx C) D {
+			gtx.Constraints.Min = image.Point{}
+			var ch []layout.FlexChild
+			for _, b := range bs {
+				ch = append(ch, rigid(func(gtx C) D { return listAction(gtx, th, b.click, b.icon, b.label) }), spacerW(12))
+			}
+			return th.Row(gtx, layout.Middle, ch...)
+		})
+	}
+}
+
 type tunnelsScreen struct {
 	bar        appBarState
 	list       widget.List
-	fab, empty widget.Clickable
+	add, empty widget.Clickable
 	rows       map[string]*tunRowW
-	hostFilter string
 }
 
 type tunRowW struct {
@@ -665,8 +677,8 @@ func (t *tunnelsScreen) row(id string) *tunRowW {
 
 func (t *tunnelsScreen) Layout(gtx C, u *UI) D {
 	th := u.th
-	if t.fab.Clicked(gtx) || t.empty.Clicked(gtx) {
-		u.tunnelDialog(store.Tunnel{Kind: store.TunnelLocal, BindAddr: "127.0.0.1", TargetHost: "127.0.0.1", HostID: t.hostFilter})
+	if t.add.Clicked(gtx) || t.empty.Clicked(gtx) {
+		u.tunnelDialog(store.Tunnel{Kind: store.TunnelLocal, BindAddr: "127.0.0.1", TargetHost: "127.0.0.1"})
 	}
 	var items []layout.Widget
 	if len(u.data.Tunnels) == 0 {
@@ -674,6 +686,8 @@ func (t *tunnelsScreen) Layout(gtx C, u *UI) D {
 			gtx.Constraints.Min.Y = gtx.Dp(340)
 			return emptyState(gtx, th, icSwap, i18n.T("tun.empty"), i18n.T("tun.emptyhint"), &t.empty, i18n.T("tun.add"))
 		})
+	} else {
+		items = append(items, addRow(th, addBtn{&t.add, icAdd, i18n.T("tun.add")}))
 	}
 	for _, tn := range u.data.Tunnels {
 		tn := tn
@@ -733,7 +747,7 @@ func (t *tunnelsScreen) Layout(gtx C, u *UI) D {
 	if len(u.data.Tunnels) > 0 {
 		sub = i18n.F("tun.running", len(u.tunnels))
 	}
-	return u.pageScaffold(gtx, &t.bar, &t.list, i18n.T("nav.tunnels"), sub, items, &t.fab)
+	return u.pageScaffold(gtx, &t.bar, &t.list, i18n.T("nav.tunnels"), sub, items, nil)
 }
 
 func tunnelSpec(t store.Tunnel) string {
@@ -799,7 +813,7 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 	}
 	var kindClicks [3]widget.Clickable
 	kinds := []string{store.TunnelLocal, store.TunnelRemote, store.TunnelDynamic}
-	var hostClicks widgetClicks
+	var hostBtn widget.Clickable
 	var auto widget.Bool
 	auto.Value = tn.AutoStart
 	title := i18n.T("tun.add")
@@ -814,11 +828,13 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 				tn.Kind = kinds[i]
 			}
 		}
-		hosts := u.data.RecentHosts()
-		for i, h := range hosts {
-			if hostClicks.at(i).Clicked(gtx) {
-				tn.HostID = h.ID
+		if hostBtn.Clicked(gtx) {
+			var all []pickItem
+			for _, h := range u.data.RecentHosts() {
+				all = append(all, pickItem{h.ID, h.Title(), h.Label()})
 			}
+			p := u.pickOne(pickServers, icServer, i18n.T("tun.via"), "", tn.HostID, all, func(id string) { tn.HostID = id })
+			p.OnDismiss = func() { u.openModal(d) } // back to the tunnel, chosen or not
 		}
 		sel := 0
 		for i, k := range kinds {
@@ -839,16 +855,9 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 				})
 			}),
 			rigid(func(gtx C) D {
-				return Fill(gtx, func(gtx C) D { return th.Text(gtx, 13, i18n.T("tun.via"), th.P.TextSec, false) })
+				h, _ := u.data.Host(tn.HostID)
+				return u.chooserRow(gtx, &hostBtn, icServer, i18n.T("tun.via"), h.Title(), i18n.Keep(h.Label()), th.P.TextSec)
 			}),
-		}
-		for i, h := range hosts {
-			i, h := i, h
-			rows = append(rows, rigid(func(gtx C) D {
-				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return optionRow(gtx, th, hostClicks.at(i), h.Title(), h.Label(), tn.HostID == h.ID) })
-			}))
-		}
-		rows = append(rows,
 			rigid(func(gtx C) D {
 				return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D {
 					return th.fields(gtx, []float32{2, 1}, bindAddr, bindPort)
@@ -872,7 +881,7 @@ func (u *UI) tunnelDialog(tn store.Tunnel) {
 					)
 				})
 			}),
-		)
+		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 	}
 	d.Buttons = []DialogBtn{
