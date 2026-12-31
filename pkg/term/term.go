@@ -1198,6 +1198,14 @@ func (t *Terminal) handleInput(gtx layout.Context, pad int) {
 func (t *Terminal) shortcut(gtx layout.Context, e key.Event) bool {
 	m := e.Modifiers
 	ctrl, shift, alt := m.Contain(key.ModCtrl), m.Contain(key.ModShift), m.Contain(key.ModAlt)
+	// To another part of a split tab; elsewhere they are the shell's. First, since
+	// Cmd+Up and Cmd+Down scroll on a Mac.
+	if alt && !ctrl && !shift && m.Contain(key.ModCommand) == (runtime.GOOS == "darwin") {
+		switch e.Name {
+		case key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow:
+			return t.act(GoToPart, string(e.Name))
+		}
+	}
 	if ctrl && shift && !alt || m.Contain(key.ModCommand) {
 		switch e.Name {
 		case "C":
@@ -1265,13 +1273,6 @@ func (t *Terminal) shortcut(gtx layout.Context, e key.Event) bool {
 	}
 	if alt && !ctrl && !shift && len(e.Name) == 1 && e.Name >= "1" && e.Name <= "9" {
 		return t.act(GoToTab, string(e.Name))
-	}
-	// To another part of a split tab; elsewhere they are the shell's.
-	if alt && !ctrl && !shift && m.Contain(key.ModCommand) == (runtime.GOOS == "darwin") {
-		switch e.Name {
-		case key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow:
-			return t.act(GoToPart, string(e.Name))
-		}
 	}
 	return e.Name == key.NameF11 && m == 0 && t.act(FullScreen, "")
 }
