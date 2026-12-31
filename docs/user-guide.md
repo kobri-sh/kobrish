@@ -54,7 +54,7 @@ again, so don't forget it.
 
 ## 2. Add a server
 
-Press **Add Servers** (in the bar at the side on a computer, above the list on the home page on a phone). On phones, 7 servers can be saved without [KobriSH Pro](#on-phones-kobrish-pro). Under **One server**, fill in:
+Press **Add Servers** (in the bar at the side on a computer, in the ☰ menu on a phone). On phones, 7 servers can be saved without [KobriSH Pro](#on-phones-kobrish-pro). Under **One server**, fill in:
 
 | Field | What to enter |
 |---|---|
@@ -73,7 +73,7 @@ Press **Add Servers** (in the bar at the side on a computer, above the list on t
 
 Press **Save & connect**.
 
-![The Add servers page](guide/en-03-add-server.png)
+![The Add Servers page](guide/en-03-add-server.png)
 
 ### Many servers from a file
 
@@ -89,6 +89,18 @@ and the password once for all, or choose a key, then add them. Passwords don't g
 you type is kept in the vault. On phones this is part of [KobriSH Pro](#on-phones-kobrish-pro).
 
 ![Several servers: the three steps, with the table to fill in](guide/en-03b-several-servers.png)
+
+### Exporting servers
+
+**Export to a file…** saves servers as a CSV file that KobriSH on another device adds as described above:
+
+- **One server:** its **⋮** menu on the home page
+- **A category:** the **⋮** beside its name
+- **Some servers:** select them, then open the menu
+- **All of them:** **Add Servers › Several servers**, then **Export all servers** at the end
+
+The file has the name, address, port, user and category of each server. Passwords and keys are never in it. Gateways, tunnels and saved folders aren't in it either. The file isn't encrypted: send it only to people
+who may know these addresses. On phones one server is free, and several at once are part of [KobriSH Pro](#on-phones-kobrish-pro).
 
 ### Through another server
 
@@ -155,6 +167,7 @@ Each server card has a menu (⋮, or a right-click on a computer) with:
 - **Connect through…**: has it [connect through a gateway](#through-another-server), or directly again
 - **Move to category**: puts the server in a group, moves it to another, or back to **General**
 - **Duplicate**: a copy to change, handy for similar servers
+- **Export to a file…**: saves it as a [CSV file](#exporting-servers)
 - **Pin to top**: the server comes before the others and gets a star
 - **Select**: starts a selection with this server
 - **Disconnect** and **Delete**, always last and in red
@@ -169,7 +182,7 @@ adds one server and Shift+click everything up to it. Then you can:
 - **Connect** or **Disconnect** all of them. Connecting opens no terminals. On phones without Pro, up to 5 servers are
   connected at once
 - **Delete** them. KobriSH shows their names and asks first. If you use sync, your other devices delete them too
-- from the menu, move them to a category, pin them to the top or unpin them
+- from the menu, move them to a category, export them to a file, pin them to the top or unpin them
 
 **Select All** takes every server on the page, also in categories whose servers are hidden. Back, or Esc on a computer, ends the selection.
 
@@ -186,7 +199,10 @@ The **⋮** beside a category, **General** too, has:
 - **Connect all**: connects to every server in it, without opening terminals. The category then shows how many are connected
 - **Rename**, but not for **General**
 - **Connect through…**: has all of them [connect through a gateway](#through-another-server), or directly again
+- **Export to a file…**: saves its servers as a [CSV file](#exporting-servers)
 - **Select its servers**: starts a selection with all of them
+- **Ping all**: pings each server in the category and shows how long the answer took. Those that didn't answer come first at the end;
+  click or tap one to see its replies. A server behind a gateway can't be pinged, so its SSH port is tried from the gateway.
 - **Disconnect all**: disconnects them and closes their tabs. KobriSH asks first if files are being copied or something is running there
 - **Delete**, but not for **General**
 
@@ -201,7 +217,16 @@ the latency (the time a message takes to get there and back). At first this is o
 or tap it to open the whole card, and again to close it. KobriSH remembers your choice. The disk's bar turns red from 90%. In a
 low window, or with the phone on its side, there is only the line. The terminal page shows CPU and memory in a strip.
 
-If a server can't be reached, its card shows **Retry** and **Edit**, so you can fix the address or password. If you
+If a server can't be reached, its page shows **Retry** and **Edit**, so you can fix the address or password, and
+**Check connection**, which finds out why. It looks up the address, sends four pings, whose
+replies you see and can copy, and tries the SSH port. Then it says in plain words what is wrong: for example that SSH isn't
+running, that a firewall blocks the port, or that you may need a VPN. For a server behind a gateway it checks the gateway
+first, then the server's port from there. The server gets no user name or password, and nothing goes on once you close it.
+
+**Ping** in a server's **⋮** menu sends only the four pings and shows the replies. If nothing answers, **Check connection** is right below
+them. Many servers don't answer pings although they work.
+
+If you
 change the address, user or login of a connected server, KobriSH asks whether to connect again with it.
 
 ### Switching between servers
@@ -243,7 +268,7 @@ KobriSH warns you before stopping a service your own connection may depend on, s
   Commands, Add Servers and Settings. A narrow window has Files and Terminals in that bar too. For more room, turn on **Hide the side bar** in the settings, or press Ctrl+Shift+B:
   it then comes out when the pointer touches the edge of the window.
 - **Phone:** the bar at the bottom leads to Home, Files, Terminals and Settings. The ☰ menu at the top has Key Manager, Tunnels,
-  Gateways, Transfers, Commands and Lock.
+  Gateways, Transfers, Commands, Add Servers and Lock.
 
 ## 4. Files
 
@@ -593,6 +618,7 @@ On a phone, **KobriSH Pro** unlocks these; the rest is free:
 | Servers connected at the same time | 5 | Any number |
 | [Servers behind a gateway](#through-another-server) | 1 | Any number |
 | [Servers from a CSV file](#many-servers-from-a-file) | No | Yes |
+| [Exporting servers to a file](#exporting-servers) | One at a time | Any number |
 | [Uploading to several servers at once](#8-transfers) | One server at a time | Yes |
 | [Commands](#commands-on-many-servers) | No | Yes |
 | [Copying from one server to another](#working-with-files) | No (on one server, and with the phone: yes) | Yes |
@@ -695,6 +721,7 @@ On a Mac, use ⌘ in place of Ctrl; ⌘⌫ deletes and Ctrl+Tab stays Ctrl+Tab.
 | The network or the server can't be reached | Check your internet connection or VPN. |
 | “…” doesn't let connections to other servers through | On the gateway, `AllowTcpForwarding` is off in `sshd_config`. Its administrator can turn it on. |
 | This device can't reach the gateway “…” by itself | Check the VPN or network of this device. If another gateway reaches it, choose that one under **Connect through…** in the gateway's **⋮** menu. |
+| This server is set to connect through a gateway, but its network has none left | The gateway was deleted, perhaps on another of your devices. If this device reaches the server, press **Edit** and choose **Directly** under **Connect through**; else choose a gateway on the **Gateways** page. |
 | “…” couldn't reach this server | The gateway is fine, but the address or port isn't reachable from there. Enter the address as that server knows it. |
 | This key is protected by a passphrase | Import the key again and enter its passphrase. |
 | That port is already in use | Another program, or another KobriSH window, uses that tunnel port. Choose another one. |
