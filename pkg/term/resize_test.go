@@ -277,9 +277,11 @@ func TestRewrapKeepsTypedLine(t *testing.T) {
 	}
 	// What the shell then does.
 	fmt.Fprintf(out, "\r\x1b[2A\x1b[J%s", cmd)
-	waitText(t, tm, "command")
-	if s := screen(tm, 60, 12); s != long[:60]+"\n"+long[60:]+"\nabove\n"+cmd[:60]+"\n"+strings.TrimRight(cmd[60:], " ")+"\n" {
-		t.Fatalf("%s", s)
+	want := long[:60] + "\n" + long[60:] + "\nabove\n" + cmd[:60] + "\n" + strings.TrimRight(cmd[60:], " ") + "\n"
+	for end := time.Now().Add(2 * time.Second); screen(tm, 60, 12) != want; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%s", screen(tm, 60, 12))
+		}
 	}
 }
 
