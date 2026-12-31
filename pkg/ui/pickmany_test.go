@@ -20,7 +20,7 @@ func (p *pasteEnv) tapAt(x, y float32) {
 }
 
 // TestPickersMany: every list to choose from has a search once it is long, draws
-// only what shows, and has what adds one at the top.
+// only what shows, and has what adds one beside Cancel.
 func TestPickersMany(t *testing.T) {
 	p, id := manyEnv(t)
 	u := p.u
@@ -35,6 +35,9 @@ func TestPickersMany(t *testing.T) {
 			t.Fatalf("%s: no search: %T", what, u.modal)
 		}
 		p.frames()
+		if n := len(d.Buttons); n != 2 && what != "tunnel" {
+			t.Errorf("%s: %d buttons, want Cancel and what adds one", what, n)
+		}
 		if n := d.Rows.Position.Count; n < 1 || n > 4 {
 			t.Errorf("%s: %d rows while folded", what, n)
 		}
@@ -77,7 +80,7 @@ func TestPickersMany(t *testing.T) {
 	p.frames()
 	folded := d.Rows.Position.Count
 	for y := float32(p.h) - 5; y > 0 && store.FoldedIn(u.data.Settings.SwitchFolds, pickCategories.fold) && u.modal == Modal(d); y -= 10 {
-		p.tapAt(float32(p.w)/2, y)
+		p.tapAt(float32(p.w)/2-150, y) // beside the buttons
 	}
 	if u.modal != Modal(d) || d.Rows.Position.Count <= folded {
 		t.Error("the header doesn't unfold")
@@ -124,4 +127,52 @@ func TestPickerFoldsLikeHome(t *testing.T) {
 	if len(hp.hosts) != 0 {
 		t.Errorf("%d servers drawn while folded", len(hp.hosts))
 	}
+}
+
+// TestPickerAdds: what adds one is a button, also with few to choose from, and
+// what it opens stays.
+func TestPickerAdds(t *testing.T) {
+	p, _ := manyEnv(t)
+	u := p.u
+	u.pickNet("server", "", "", func(string) {})
+	u.modal.(*Dialog).press(u, 1)
+	if u.modal == nil {
+		t.Error("New network opens nothing")
+	}
+	u.modal = nil
+	u.pickHost("server", func(store.Host) { t.Error("chose a server") })
+	u.modal.(*Dialog).press(u, 1)
+	if p.frames(); u.modal != nil || u.page != PageHostEdit {
+		t.Errorf("Add servers led to page %v, %T", u.page, u.modal)
+	}
+}
+
+// TestTerminalsWithoutServer: the page looks like Files then: the bar at the
+// bottom stays, and no list opens by itself.
+func TestTerminalsWithoutServer(t *testing.T) {
+	e, _, w, h := phoneEnv(t)
+	u := e.u
+	open := u.active
+	u.sessions, u.active = nil, nil
+	u.navigateRoot(PageHome)
+	e.frame(w, h)
+	u.shell.nav[2].Click()
+	e.frame(w, h)
+	e.frame(w, h)
+	if u.page != PageTerminal || u.modal != nil || u.fullScreen() {
+		t.Fatalf("page %v, modal %T, full screen %v", u.page, u.modal, u.fullScreen())
+	}
+	top, bottom := u.SystemBars()
+	u.page = PageFiles
+	if ft, fb := u.SystemBars(); ft != top || fb != bottom {
+		t.Error("other colours than Files")
+	}
+	u.page = PageTerminal
+	u.termScr.pick.Click()
+	e.frame(w, h)
+	if u.modal == nil {
+		t.Error("the button doesn't list the servers")
+	}
+	u.modal = nil
+	open.close()
 }

@@ -387,7 +387,6 @@ func (sc *servicesScreen) do(u *UI, svc systemd.Service, verb string) {
 		said := trimSpace(string(out))
 		var re *sshx.RootError
 		if errors.As(err, &re) && re.Started && re.Msg == "" && said != "" {
-			err = errors.New(said)
 			u.info(i18n.F("svc.problem", svc.Name), i18n.Keep(said))
 		} else if err != nil {
 			msg := rootErrText(err)

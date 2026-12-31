@@ -231,6 +231,9 @@ func (u *UI) chosenMenu(chosen []store.Host) {
 			})
 		}})
 	}
+	if u.plat.CreateFile != nil {
+		m.Items = append(m.Items, MenuItem{Icon: icUpload, Label: i18n.T("exp.menu"), Action: func() { u.exportHosts("", chosen) }})
+	}
 	if fav < len(chosen) {
 		ic, label := favItem(false)
 		m.Items = append(m.Items, MenuItem{Icon: ic, Label: label, Action: func() { edit(func(h *store.Host) { h.Favorite = true }) }})

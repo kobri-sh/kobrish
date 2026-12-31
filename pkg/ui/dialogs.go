@@ -139,6 +139,7 @@ func absorb(gtx C, size image.Point, tag event.Tag) {
 
 // DialogBtn is a dialog action; Action returns false to keep the dialog open.
 type DialogBtn struct {
+	Icon   Icon // or nil
 	Label  string
 	Kind   btnKind
 	Action func(d *Dialog) bool
@@ -226,7 +227,7 @@ func (d *Dialog) Layout(gtx C, u *UI) D {
 				for i := len(d.Buttons) - 1; i >= 0; i-- {
 					b := d.Buttons[i]
 					col = append(col, rigid(func(gtx C) D {
-						return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return button(gtx, th, d.clicks.at(i), b.Kind, nil, b.Label) })
+						return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return button(gtx, th, d.clicks.at(i), b.Kind, b.Icon, b.Label) })
 					}))
 				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, col...)
@@ -236,7 +237,7 @@ func (d *Dialog) Layout(gtx C, u *UI) D {
 				i, b := i, b
 				children = append(children, rigid(func(gtx C) D {
 					return th.Inset(0, 0, 0, 8).Layout(gtx, func(gtx C) D {
-						return button(gtx, th, d.clicks.at(i), b.Kind, nil, b.Label)
+						return button(gtx, th, d.clicks.at(i), b.Kind, b.Icon, b.Label)
 					})
 				}))
 			}
@@ -682,6 +683,7 @@ func (u *UI) askConn(ctx context.Context, show func()) {
 
 func (u *UI) nextAsk() {
 	if len(u.keyWait) == 0 {
+		u.showCheck()
 		return
 	}
 	ask := u.keyWait[0]

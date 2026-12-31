@@ -275,6 +275,10 @@ func init() {
 	defaultHostKeyAlgos = slices.Concat(mldsaKeyAlgos, slices.DeleteFunc(defaultHostKeyAlgos, func(algo string) bool {
 		return slices.Contains(mldsaKeyAlgos, algo)
 	}))
+	// kobrish: then Ed25519, as OpenSSH does. Some servers (Dropbear 2022.83) offer
+	// RSA without having such a key, and hang up when it is chosen.
+	defaultHostKeyAlgos = slices.DeleteFunc(defaultHostKeyAlgos, func(algo string) bool { return algo == KeyAlgoED25519 })
+	defaultHostKeyAlgos = slices.Insert(defaultHostKeyAlgos, slices.Index(defaultHostKeyAlgos, KeyAlgoECDSA256), KeyAlgoED25519)
 	supportedPubKeyAuthAlgos = slices.Concat(supportedPubKeyAuthAlgos, mldsaKeyAlgos)
 	defaultPubKeyAuthAlgos = slices.Concat(defaultPubKeyAuthAlgos, mldsaKeyAlgos)
 

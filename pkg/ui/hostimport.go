@@ -55,13 +55,16 @@ type importScreen struct {
 
 // importSteps is the page "Add servers" with "Several servers" chosen. What it
 // is for can be read without Pro; the buttons offer it.
-func (u *UI) importSteps(gtx C, example, choose *widget.Clickable) []layout.Widget {
+func (u *UI) importSteps(gtx C, example, choose, export *widget.Clickable) []layout.Widget {
 	th := u.th
 	if example.Clicked(gtx) {
 		u.saveImportTemplate()
 	}
 	if choose.Clicked(gtx) {
 		u.pickImport()
+	}
+	if export.Clicked(gtx) {
+		u.exportHosts("", u.data.Hosts)
 	}
 	n := 0
 	step := func(s string, below layout.Widget) layout.Widget {
@@ -82,7 +85,7 @@ func (u *UI) importSteps(gtx C, example, choose *widget.Clickable) []layout.Widg
 		}
 	}
 	table := hostcsv.Table(i18n.Lang() == "ar")
-	return []layout.Widget{
+	items := []layout.Widget{
 		func(gtx C) D { return th.Wrap(gtx, 14, i18n.T("csv.intro"), th.P.TextSec) },
 		step(i18n.T("csv.step1"), wide(example, btnTonal, icDownload, i18n.T("csv.template"))),
 		step(i18n.T("csv.step2"), func(gtx C) D {
@@ -91,6 +94,10 @@ func (u *UI) importSteps(gtx C, example, choose *widget.Clickable) []layout.Widg
 		}),
 		step(i18n.T("csv.step3"), wide(choose, btnFilled, icDoc, i18n.T("csv.choose"))),
 	}
+	if len(u.data.Hosts) > 0 && u.plat.CreateFile != nil { // the other way round
+		items = append(items, func(gtx C) D { return formCard(gtx, th, wide(export, btnTonal, icUpload, i18n.T("exp.all"))) })
+	}
+	return items
 }
 
 func exampleTable(gtx C, th *Theme, rows [][]string) D {
@@ -134,9 +141,13 @@ func (u *UI) saveImportTemplate() {
 	if !u.severalAllowed() || u.plat.CreateFile == nil {
 		return
 	}
-	b := hostcsv.Template(i18n.Lang() == "ar")
+	u.saveCSV("servers.csv", hostcsv.Template(i18n.Lang() == "ar"), i18n.T("csv.templatedone"))
+}
+
+// saveCSV asks where to put b, and says done once it is there.
+func (u *UI) saveCSV(name string, b []byte, done string) {
 	go func() {
-		w, err := u.plat.CreateFile("servers.csv")
+		w, err := u.plat.CreateFile(name)
 		if err == nil {
 			_, err = w.Write(b)
 			if cerr := w.Close(); err == nil {
@@ -146,7 +157,7 @@ func (u *UI) saveImportTemplate() {
 		u.post(func() {
 			switch {
 			case err == nil:
-				u.toastMsg(i18n.T("csv.templatedone"))
+				u.toastMsg(done)
 			case !isCancel(err):
 				u.toastErr(errText(err))
 			}

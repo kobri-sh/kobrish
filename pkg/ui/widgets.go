@@ -10,6 +10,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/gesture"
 	"gioui.org/io/event"
+	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -271,6 +272,7 @@ func button(gtx C, th *Theme, click *widget.Clickable, kind btnKind, ic Icon, la
 	return pressable(gtx, th, click, 12, func(gtx C) D {
 		return box(gtx, 12, bg, border, func(gtx C) D {
 			gtx.Constraints.Min.Y = gtx.Dp(40)
+			gtx.Constraints.Min.X = max(0, gtx.Constraints.Min.X-gtx.Dp(16)-gtx.Dp(14)) // an Inset leaves it as it is
 			return th.Inset(0, 16, 0, 14).Layout(gtx, func(gtx C) D {
 				return layout.Center.Layout(gtx, func(gtx C) D {
 					return th.Row(gtx, layout.Middle,
@@ -545,21 +547,48 @@ func emptyStateBtn(gtx C, th *Theme, ic Icon, title, hint string, click *widget.
 					if click == nil {
 						return D{}
 					}
-					row := []layout.FlexChild{rigid(func(gtx C) D { return button(gtx, th, click, btnFilled, btnIcon, action) })}
-					var below []layout.FlexChild
-					for i, w := range more {
-						if i > 0 && gtx.Constraints.Max.X < gtx.Dp(360) { // a phone has room for two in a row
-							below = append(below, spacerH(10), rigid(w))
-							continue
-						}
-						row = append(row, spacerW(10), rigid(w))
-					}
-					rows := append([]layout.FlexChild{rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, row...) })}, below...)
-					return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, rows...)
+					first := func(gtx C) D { return button(gtx, th, click, btnFilled, btnIcon, action) }
+					return inPairs(gtx, th, append([]layout.Widget{first}, more...))
 				}),
 			)
 		})
 	})
+}
+
+// inPairs lays buttons out two in a row, those below each other equally wide: the
+// same on phones and computers (decided 2026-12-31).
+func inPairs(gtx C, th *Theme, all []layout.Widget) D {
+	gtx.Constraints.Min = image.Point{}
+	var cols [2]int
+	for i, w := range all {
+		mgtx := gtx
+		mgtx.Source = input.Source{} // measured only
+		m := op.Record(gtx.Ops)
+		cols[i%2] = max(cols[i%2], w(mgtx).Size.X)
+		m.Stop()
+	}
+	cell := func(i int) layout.FlexChild {
+		return rigid(func(gtx C) D {
+			gtx.Constraints.Min.X = min(cols[i%2], gtx.Constraints.Max.X)
+			if i >= len(all) {
+				return D{Size: gtx.Constraints.Min}
+			}
+			return all[i](gtx)
+		})
+	}
+	var rows []layout.FlexChild
+	for i := 0; i < len(all); i += 2 {
+		if i > 0 {
+			rows = append(rows, spacerH(10))
+		}
+		rows = append(rows, rigid(func(gtx C) D {
+			if len(all) == 1 {
+				return th.Row(gtx, layout.Middle, cell(i))
+			}
+			return th.Row(gtx, layout.Middle, cell(i), spacerW(10), cell(i+1))
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 }
 
 func centered(gtx C, th *Theme, size unit.Sp, s string, c color.NRGBA, bold bool) D {

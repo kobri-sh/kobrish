@@ -164,6 +164,7 @@ func (u *UI) drawerMenu() {
 		{Icon: icVia, Label: i18n.T("nav.gateways"), Action: func() { u.navigate(PageGateways) }},
 		{Icon: icHistory, Label: i18n.T("nav.transfers"), Action: func() { u.navigate(PageTransfers) }},
 		{Icon: icTerminal, Label: i18n.T("nav.commands"), Action: func() { u.navigate(PageRunMany) }},
+		{Icon: icAdd, Label: i18n.T("nav.addhost"), Action: u.startNewHost},
 		{Icon: icLock, Label: i18n.T("action.lock"), Action: u.lock},
 	}
 	u.openModal(m)
@@ -298,17 +299,6 @@ func (h *homeScreen) items(u *UI) []layout.Widget {
 	}
 	h.drag.first = len(out)
 	return append(out, h.serverItems(u)...)
-}
-
-// servers are the saved servers that match the search, in the order they are
-// shown: by category, favorites first, then alphabetical.
-func (h *homeScreen) servers(u *UI) []store.Host {
-	groups, _ := h.groups(u)
-	var out []store.Host
-	for _, g := range groups {
-		out = append(out, g.hosts...)
-	}
-	return out
 }
 
 // groups are the servers by category; searching says a search narrows them.
@@ -470,6 +460,7 @@ func (u *UI) hostMenu(host store.Host) {
 		{Icon: icFolderOpen, Label: i18n.T("hosts.browse"), Action: func() { u.browse(host, "") }},
 		{Icon: icTerminal, Label: i18n.T("hosts.terminal"), Action: func() { u.connect(host, func(s *Session) { s.showShell("") }) }},
 		{Icon: icBolt, Label: i18n.T("svc.title"), Action: func() { u.hostServices(host) }},
+		{Icon: icPing, Label: i18n.T("ping.title"), Action: func() { u.pingHost(host) }},
 		{Icon: icEdit, Label: i18n.T("action.edit"), Action: func() { u.editHost(host) }},
 	}}
 	m.Items = append(m.Items, MenuItem{Icon: icVia, Label: i18n.T("via.menu"), Action: func() { u.hostVia(host.ID) }})
@@ -488,6 +479,11 @@ func (u *UI) hostMenu(host store.Host) {
 			u.data.PutHost(c)
 			u.save()
 		}},
+	)
+	if u.plat.CreateFile != nil {
+		m.Items = append(m.Items, MenuItem{Icon: icUpload, Label: i18n.T("exp.menu"), Action: func() { u.exportHosts(host.Title(), []store.Host{host}) }})
+	}
+	m.Items = append(m.Items,
 		MenuItem{Icon: star, Label: fav, Action: func() { u.setFavorite(host.ID, !host.Favorite) }},
 	)
 	if u.mobile() { // a finger that drags scrolls the page

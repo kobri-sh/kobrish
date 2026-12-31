@@ -343,20 +343,17 @@ func (p *hostPicker) head(gtx C, u *UI, g catGroup, open bool) D {
 		if p.query != "" {
 			return D{}
 		}
-		if !open {
-			return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
-		}
-		return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
+		return foldArrow(gtx, th, open)
 	}
 	name := u.categoryLabel(g.ID)
 	if !p.many() {
 		return pressable(gtx, th, &c.fold, 12, func(gtx C) D {
 			return th.Inset(0, 12, 0, 5).Layout(gtx, func(gtx C) D {
-				return th.Row(gtx, layout.Middle, rigid(mark), spacerW(4),
+				return th.Row(gtx, layout.Middle, rigid(arrow), rigid(mark), spacerW(4),
 					flexed(1, func(gtx C) D { return Fill(gtx, func(gtx C) D { return th.Text(gtx, 16, name, th.P.Text, true) }) }),
 					rigid(func(gtx C) D {
 						return th.Text(gtx, 13, i18n.F("many.ofn", n, len(g.hosts)), th.P.TextSec, false)
-					}), spacerW(8), rigid(arrow))
+					}))
 			})
 		})
 	}
@@ -370,7 +367,7 @@ func (p *hostPicker) head(gtx C, u *UI, g catGroup, open bool) D {
 	return pressable(gtx, th, &c.fold, 16, func(gtx C) D {
 		return card(gtx, th, func(gtx C) D {
 			return th.Inset(8, 12, 8, 8).Layout(gtx, func(gtx C) D {
-				return th.Row(gtx, layout.Middle, rigid(mark), spacerW(8),
+				return th.Row(gtx, layout.Middle, rigid(arrow), rigid(mark), spacerW(8),
 					flexed(1, func(gtx C) D {
 						return Fill(gtx, func(gtx C) D {
 							return th.Col(gtx,
@@ -381,8 +378,7 @@ func (p *hostPicker) head(gtx C, u *UI, g catGroup, open bool) D {
 						})
 					}),
 					spacerW(8),
-					rigid(func(gtx C) D { return rowTag(gtx, th, tag, col) }),
-					spacerW(8), rigid(arrow))
+					rigid(func(gtx C) D { return rowTag(gtx, th, tag, col) }))
 			})
 		})
 	})

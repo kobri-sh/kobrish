@@ -405,5 +405,3 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 	l := func(x, y uint8) uint8 { return uint8(float32(x)*(1-t) + float32(y)*t) }
 	return color.NRGBA{l(a.R, b.R), l(a.G, b.G), l(a.B, b.B), l(a.A, b.A)}
 }
-
-func pt(x, y int) image.Point { return image.Point{X: x, Y: y} }

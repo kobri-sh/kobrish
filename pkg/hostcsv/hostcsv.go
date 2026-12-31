@@ -1,4 +1,5 @@
-// Package hostcsv reads servers from a CSV file, as spreadsheets save them.
+// Package hostcsv reads servers from a CSV file, as spreadsheets save them, and
+// writes such files.
 package hostcsv
 
 import (
@@ -142,7 +143,7 @@ func Read(r io.Reader) (File, error) {
 		line, _ := cr.FieldPos(0)
 		empty := true
 		for i := range rec {
-			rec[i] = strings.TrimSpace(rec[i])
+			rec[i] = uncell(strings.TrimSpace(rec[i]))
 			empty = empty && rec[i] == ""
 		}
 		if empty {

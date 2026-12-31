@@ -96,7 +96,6 @@ type Browser struct {
 	renBtn          widget.Clickable
 	delBtn          widget.Clickable
 	moreBtn         widget.Clickable
-	termBtn         widget.Clickable
 	closeSel        widget.Clickable
 	retryBtn        widget.Clickable
 	sortClick       [4]widget.Clickable
@@ -113,13 +112,6 @@ func newBrowser(u *UI, f sftpx.FS, s *Session) *Browser {
 	b := &Browser{u: u, fs: f, sess: s, selected: map[string]bool{}, rows: map[string]*rowW{}, children: map[string]childCount{}}
 	b.list.Axis = layout.Vertical
 	return b
-}
-
-func (b *Browser) title() string {
-	if b.sess != nil {
-		return b.sess.Host.Title()
-	}
-	return i18n.T("local.title")
 }
 
 func (b *Browser) openHome() {

@@ -206,7 +206,6 @@ func TestKnownElsewhere(t *testing.T) {
 // When the gate goes away and another can be reached, the connection ends instead
 // of waiting, so that it is made again through that one.
 func TestRoutePatient(t *testing.T) {
-	defer sshx.FastProbes()()
 	gs, g2, hs := sshtest.Start(t, t.TempDir()), sshtest.Start(t, t.TempDir()), sshtest.Start(t, t.TempDir())
 	v := startVPN(t, net.JoinHostPort(gs.Addr, strconv.Itoa(gs.Port)))
 	patient := func(c sshx.Config) sshx.Config {

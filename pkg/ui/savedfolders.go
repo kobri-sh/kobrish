@@ -2,11 +2,9 @@ package ui
 
 import (
 	"image"
-	"math"
 	"path"
 	"slices"
 
-	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -287,12 +285,13 @@ func (u *UI) foldersButton(gtx C, r *hostRowW, host string, n int) D {
 	return th.Inset(0, 8, 0, 8).Layout(gtx, func(gtx C) D {
 		d := pressable(gtx, th, &r.fold, 8, func(gtx C) D {
 			return box(gtx, 8, th.P.SurfaceAlt, th.P.SurfaceAlt, func(gtx C) D {
-				return th.Inset(6, 6, 6, 10).Layout(gtx, func(gtx C) D {
+				return th.Inset(6, 10, 6, 4).Layout(gtx, func(gtx C) D {
 					return th.Row(gtx, layout.Middle,
+						rigid(func(gtx C) D { return foldArrow(gtx, th, u.data.FoldersOpen(host)) }),
+						spacerW(2),
 						rigid(func(gtx C) D { return fileIcon(gtx, th, sftpx.KindFolder, 20) }),
 						spacerW(6),
 						rigid(func(gtx C) D { return th.Text(gtx, 13, itoa(n), th.P.TextSec, true) }),
-						rigid(func(gtx C) D { return u.foldArrow(gtx, host) }),
 					)
 				})
 			})
@@ -307,15 +306,16 @@ func (u *UI) foldersLine(gtx C, r *hostRowW, host string, n int, clicks bool) D 
 	th := u.th
 	return th.Inset(0, 4, 4, 4).Layout(gtx, func(gtx C) D {
 		line := func(gtx C) D {
-			return th.Inset(0, 16, 0, 19).Layout(gtx, func(gtx C) D {
+			return th.Inset(0, 16, 0, 8).Layout(gtx, func(gtx C) D {
 				gtx.Constraints.Min.Y = gtx.Dp(40)
 				return th.Row(gtx, layout.Middle,
+					rigid(func(gtx C) D { return foldArrow(gtx, th, u.data.FoldersOpen(host)) }),
+					spacerW(6),
 					rigid(func(gtx C) D { return fileIcon(gtx, th, sftpx.KindFolder, 22) }),
-					spacerW(21),
+					spacerW(4),
 					flexed(1, func(gtx C) D {
 						return Fill(gtx, func(gtx C) D { return th.Text(gtx, 14, i18n.Plural("fold.count", n), th.P.TextSec, false) })
 					}),
-					rigid(func(gtx C) D { return u.foldArrow(gtx, host) }),
 				)
 			})
 		}
@@ -324,14 +324,6 @@ func (u *UI) foldersLine(gtx C, r *hostRowW, host string, n int, clicks bool) D 
 		}
 		return pressable(gtx, th, &r.fold, 10, line)
 	})
-}
-
-func (u *UI) foldArrow(gtx C, host string) D {
-	if s := gtx.Dp(20); u.data.FoldersOpen(host) {
-		mid := f32.Pt(float32(s)/2, float32(s)/2)
-		defer op.Affine(f32.AffineId().Rotate(mid, math.Pi)).Push(gtx.Ops).Pop()
-	}
-	return drawIcon(gtx, icExpand, 20, u.th.P.TextSec)
 }
 
 func (u *UI) folderRows(gtx C, r *hostRowW, folders []store.Bookmark, clicks bool) D {

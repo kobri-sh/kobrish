@@ -122,7 +122,7 @@ func (sc *severalScreen) last(u *UI) []layout.Widget {
 		if len(sc.run.parts) > 1 {
 			name = i18n.T("many.last") + ": " + sc.partsLabel(len(sc.run.parts))
 		}
-		return foldRow(gtx, th, func(gtx C) D { return drawIcon(gtx, ic, 24, col) }, name, n.String(), "", col, &sc.linkBtn, false, nil)
+		return linkRow(gtx, th, &sc.linkBtn, func(gtx C) D { return drawIcon(gtx, ic, 24, col) }, name, n.String())
 	}, func(gtx C) D { return sc.wipeRow(gtx, u.th) }}
 }
 

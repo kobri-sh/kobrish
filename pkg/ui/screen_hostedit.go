@@ -31,7 +31,7 @@ type hostEditScreen struct {
 	list                                   widget.List
 	howMany                                [2]widget.Clickable
 	many                                   bool // adding several, from a file
-	example, choose                        widget.Clickable
+	example, choose, export                widget.Clickable
 
 	was string // form() when nothing was changed
 }
@@ -389,7 +389,7 @@ func (e *hostEditScreen) Layout(gtx C, u *UI) D {
 		}
 		sel := 0
 		if e.many {
-			sel, items = 1, u.importSteps(gtx, &e.example, &e.choose)
+			sel, items = 1, u.importSteps(gtx, &e.example, &e.choose, &e.export)
 		}
 		items = append([]layout.Widget{func(gtx C) D {
 			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {

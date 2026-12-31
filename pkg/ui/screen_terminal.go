@@ -22,9 +22,10 @@ import (
 )
 
 type terminalScreen struct {
+	bar                                                     appBarState // without a terminal
 	servers                                                 widget.Clickable
 	back, files, more, addTab, pick, kb, paste, retry, edit widget.Clickable
-	closeBtn                                                widget.Clickable
+	closeBtn, check                                         widget.Clickable
 	dockAdd, dockHide                                       widget.Clickable
 	dockOpen                                                widget.Clickable
 	unzoom, dockPos, dockMaxBtn                             widget.Clickable
@@ -66,11 +67,12 @@ func (ts *terminalScreen) Layout(gtx C, u *UI) D {
 	return u.underCritical(gtx, u.active, func(gtx C) D { return ts.layoutPage(gtx, u) })
 }
 
+// termShown reports that the page of terminals has one to show.
+func (u *UI) termShown() bool { return u.active != nil && len(u.active.Terms) > 0 }
+
 func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 	th := u.th
-	p := th.P
 	s := u.active
-	fill(gtx, image.Rectangle{Max: gtx.Constraints.Max}, u.termColors().Bg)
 	if ts.back.Clicked(gtx) {
 		u.goBack()
 	}
@@ -83,6 +85,9 @@ func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 	if ts.edit.Clicked(gtx) {
 		u.editSession(s)
 	}
+	if ts.check.Clicked(gtx) {
+		u.checkSession(s)
+	}
 	if ts.closeBtn.Clicked(gtx) && s != nil {
 		u.askClose(s)
 		s = u.active
@@ -90,55 +95,28 @@ func (ts *terminalScreen) layoutPage(gtx C, u *UI) D {
 	// The other servers are a tap away where that leaves the text enough lines:
 	// not with the keyboard open.
 	strip := len(u.sessions) > 1 && !u.tabsOnTop() && gtx.Constraints.Max.Y >= gtx.Dp(520)
-	if s == nil || len(s.Terms) == 0 {
+	if !u.termShown() { // the same page as Files without a server
+		fill(gtx, image.Rectangle{Max: gtx.Constraints.Max}, th.P.Bg)
 		if s != nil && s.connected() && ts.addTab.Clicked(gtx) {
 			s.openTerminal("", true)
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			rigid(func(gtx C) D { return ts.header(gtx, u, s, strip) }),
-			rigid(func(gtx C) D { return ts.serverTabs(gtx, u, strip) }),
+			rigid(func(gtx C) D { return u.appBar(gtx, &ts.bar, false, i18n.T("nav.terminals"), "") }),
+			rigid(func(gtx C) D {
+				if !strip {
+					return D{}
+				}
+				return u.serverStrip(gtx, false)
+			}),
 			flexed(1, func(gtx C) D {
-				return layout.Center.Layout(gtx, func(gtx C) D {
-					return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-						rigid(func(gtx C) D { return drawIcon(gtx, icTerminal, 56, p.TermChromeMuted) }),
-						spacerH(12),
-						rigid(func(gtx C) D {
-							return layout.Inset{Left: 24, Right: 24}.Layout(gtx, func(gtx C) D {
-								return centered(gtx, th, 16, terminalNote(s), p.TermChromeText, false)
-							})
-						}),
-						spacerH(16),
-						rigid(func(gtx C) D {
-							switch {
-							case s != nil && s.connected():
-								return darkButton(gtx, th, &ts.addTab, icAdd, i18n.T("term.newtab"))
-							case s != nil && s.State == sConnecting:
-								return D{}
-							case s != nil:
-								return th.Row(gtx, layout.Middle,
-									rigid(func(gtx C) D { return darkButton(gtx, th, &ts.retry, icRefresh, i18n.T("action.retry")) }),
-									rigid(func(gtx C) D {
-										if !u.canEdit(s) {
-											return D{}
-										}
-										return th.Inset(0, 0, 0, 10).Layout(gtx, func(gtx C) D {
-											return darkButtonOn(gtx, th, &ts.edit, p.TermChromeBorder, p.TermChromeText, icEdit, i18n.T("action.edit"))
-										})
-									}),
-									rigid(func(gtx C) D {
-										return th.Inset(0, 0, 0, 10).Layout(gtx, func(gtx C) D {
-											return tipButton(gtx, th, &ts.closeBtn, icClose, 22, 44, p.TermChromeText, i18n.T("action.close"))
-										})
-									}),
-								)
-							}
-							return darkButton(gtx, th, &ts.pick, icServer, i18n.T("term.pickhost"))
-						}),
-					)
-				})
+				if s != nil && s.connected() && s.opening == 0 {
+					return emptyState(gtx, th, icTerminal, i18n.T("term.none"), i18n.Keep(s.Host.Title()), &ts.addTab, i18n.T("term.newtab"))
+				}
+				return u.noServer(gtx, s, icTerminal, i18n.T("term.noconnhint"), &ts.pick, &ts.retry, &ts.edit, &ts.check, &ts.closeBtn)
 			}),
 		)
 	}
+	fill(gtx, image.Rectangle{Max: gtx.Constraints.Max}, u.termColors().Bg)
 	t := s.activeTerm()
 	ts.handleActions(gtx, u, s, t)
 	showKeys := u.mobile() // a computer has these keys

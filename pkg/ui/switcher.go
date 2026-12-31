@@ -1200,12 +1200,7 @@ func (sw *switcher) head(gtx C, th *Theme, r swRow) D {
 					if !r.can {
 						return D{}
 					}
-					return th.Inset(0, 4, 0, 0).Layout(gtx, func(gtx C) D {
-						if r.fold {
-							return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
-						}
-						return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
-					})
+					return th.Inset(0, 4, 0, 0).Layout(gtx, func(gtx C) D { return foldArrow(gtx, th, !r.fold) })
 				}),
 				flexed(1, func(gtx C) D {
 					c := th.P.TextSec

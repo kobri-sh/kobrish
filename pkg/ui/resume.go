@@ -197,7 +197,7 @@ func (u *UI) resumeShown() {
 		s.reopen()
 		return
 	}
-	if !s.connected() || s.Remote == nil || s.opening > 0 {
+	if !s.connected() || s.Remote == nil && !s.noFiles || s.opening > 0 {
 		return
 	}
 	s.regroup.finish(s)
@@ -218,7 +218,7 @@ func (u *UI) resumeShown() {
 			s.ActiveTerm = min(s.want.Term, len(s.Terms)-1)
 		}
 	})
-	if first && !u.mobile() && u.page == PageFiles {
+	if first && s.Remote != nil && !u.mobile() && u.page == PageFiles {
 		s.Remote.focusPane()
 	}
 }

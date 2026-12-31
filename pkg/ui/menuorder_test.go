@@ -11,8 +11,8 @@ import (
 // menuOrder is the order of every menu of a server or of what belongs to one:
 // open and use it, change it, its place, select, and last what ends it.
 var menuOrder = []string{
-	"cat.connectall", "hosts.browse", "hosts.terminal", "term.newtab", "sw.reconnect", "svc.title",
-	"action.edit", "action.rename", "via.menu", "cat.move", "gw.swap", "hosts.duplicate",
+	"cat.connectall", "ping.all", "hosts.browse", "hosts.terminal", "term.newtab", "sw.reconnect", "svc.title", "ping.title",
+	"action.edit", "action.rename", "via.menu", "cat.move", "gw.swap", "hosts.duplicate", "exp.menu",
 	"hosts.favorite", "hosts.unfavorite", "sw.pin", "sw.unpin", "gw.first", "cat.up", "cat.down",
 	"hosts.select", "cat.select",
 	"hosts.disconnect", "cat.disconnectall", "gw.remove", "action.delete",

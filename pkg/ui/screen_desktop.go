@@ -677,6 +677,8 @@ func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int
 								pointer.CursorPointer.Add(gtx.Ops)
 								gtx.Constraints.Min.X = gtx.Constraints.Max.X
 								return th.Row(gtx, layout.Middle,
+									rigid(func(gtx C) D { return foldArrow(gtx, th, open) }),
+									spacerW(6),
 									rigid(func(gtx C) D { return drawIcon(gtx, ic, 18, icCol) }),
 									spacerW(8),
 									rigid(func(gtx C) D { return th.Text(gtx, 14, title, col, true) }),
@@ -686,13 +688,6 @@ func (u *UI) queuePanel(gtx C, f *filesScreen, maxRows int, tight bool, room int
 											return D{Size: image.Pt(gtx.Constraints.Max.X, 0)}
 										}
 										return progressBar(gtx, th, float32(done)/float32(total), 5, th.P.Primary)
-									}),
-									spacerW(8),
-									rigid(func(gtx C) D {
-										if open {
-											return drawIcon(gtx, icExpand, 20, th.P.TextSec)
-										}
-										return drawIcon(gtx, icCollapse{}, 20, th.P.TextSec)
 									}),
 								)
 							})

@@ -32,12 +32,12 @@ func (u *UI) SystemBars() (top, bottom color.NRGBA) {
 	switch {
 	case u.locked:
 		return p.Bg, p.Bg
-	case u.page == PageTerminal:
+	case u.page == PageTerminal && u.termShown():
 		if u.class != compact {
 			return p.Bg, p.TermChrome
 		}
 		return p.TermChrome, p.TermChrome
-	case u.class == compact && !fullScreenPage(u.page):
+	case u.class == compact && !u.fullScreen():
 		return p.Bg, p.Surface
 	}
 	return p.Bg, p.Bg

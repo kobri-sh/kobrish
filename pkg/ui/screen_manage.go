@@ -61,18 +61,6 @@ func (u *UI) pageWithBar(gtx C, list *widget.List, items []layout.Widget, fabCli
 	)
 }
 
-// listCard renders a standard row card: leading disc, title, subtitle, trailing.
-func listCard(gtx C, th *Theme, click *widget.Clickable, lead Icon, leadBg, leadFg [2]uint32, title, sub string, mono bool, trailing layout.Widget) D {
-	return listCardW(gtx, th, click, lead, leadBg, leadFg, title, func(gtx C) D {
-		if mono {
-			return monoSub(gtx, th, sub)
-		}
-		l := th.Label(13, sub, th.P.TextSec, false)
-		l.MaxLines = 2
-		return l.Layout(gtx)
-	}, trailing)
-}
-
 // monoSub is a line of code or a fingerprint below a name.
 func monoSub(gtx C, th *Theme, s string) D {
 	l := th.Label(12, s, th.P.TextSec, false)
@@ -124,11 +112,11 @@ func listCardW(gtx C, th *Theme, click *widget.Clickable, lead Icon, leadBg, lea
 // --- keys ----------------------------------------------------------------------------
 
 type keysScreen struct {
-	bar          appBarState
-	list         widget.List
-	fab, gen, im widget.Clickable
-	more         map[string]*moreBtn
-	find         *Field // with more than fewKeys
+	bar     appBarState
+	list    widget.List
+	gen, im widget.Clickable
+	more    map[string]*moreBtn
+	find    *Field // with more than fewKeys
 }
 
 // moreBtn is the ⋮ button of a card; a right-click on the card does the same.

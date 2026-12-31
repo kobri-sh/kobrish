@@ -44,6 +44,9 @@ type Server struct {
 	// NoForwarding refuses direct-tcpip channels, like AllowTcpForwarding no.
 	NoForwarding atomic.Bool
 
+	// NoSFTP ends SFTP right away, like a router without sftp-server.
+	NoSFTP atomic.Bool
+
 	mu         sync.Mutex
 	kex        []string // see SetKeyExchanges
 	change     func(*ssh.ServerConfig)
@@ -245,6 +248,9 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 				continue
 			}
 			r.Reply(true, nil)
+			if s.NoSFTP.Load() {
+				return
+			}
 			srv, err := sftp.NewServer(ch, sftp.WithServerWorkingDirectory(s.Root))
 			if err != nil {
 				return

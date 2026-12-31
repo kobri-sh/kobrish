@@ -57,10 +57,12 @@ func (u *UI) layoutShell(gtx C) D {
 	}
 }
 
-// fullScreenPage reports pages that hide the bottom navigation on phones.
-func fullScreenPage(p Page) bool {
-	switch p {
-	case PageTerminal, PageEditor, PageHostEdit, PageHostImport:
+// fullScreen reports a page that hides the bottom navigation on phones.
+func (u *UI) fullScreen() bool {
+	switch u.page {
+	case PageTerminal:
+		return u.termShown()
+	case PageEditor, PageHostEdit, PageHostImport:
 		return true
 	}
 	return false
@@ -87,7 +89,7 @@ func (u *UI) layoutCompact(gtx C) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		flexed(1, func(gtx C) D { return u.layoutPage(gtx, u.page) }),
 		rigid(func(gtx C) D {
-			if fullScreenPage(u.page) || u.phoneSelecting() {
+			if u.fullScreen() || u.phoneSelecting() {
 				return D{}
 			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -109,7 +111,9 @@ func (u *UI) layoutCompact(gtx C) D {
 	)
 }
 
-func isRootPage(p Page) bool { return p == PageHome || p == PageFiles || p == PageSettings }
+func isRootPage(p Page) bool {
+	return p == PageHome || p == PageFiles || p == PageTerminal || p == PageSettings
+}
 
 func bottomNavItem(gtx C, th *Theme, click *widget.Clickable, ic Icon, label string, sel bool) D {
 	c := th.P.TextSec
@@ -709,7 +713,7 @@ func (u *UI) layoutToast(gtx C) {
 	gtx.Execute(op.InvalidateCmd{At: t.until})
 	th := u.th
 	bottom := unit.Dp(24)
-	if u.class == compact && !fullScreenPage(u.page) {
+	if u.class == compact && !u.fullScreen() {
 		bottom = 96
 		if u.page == PageFiles && u.active != nil && (!u.active.onLocal || u.clip != nil) && !u.phoneSelecting() {
 			bottom = 152 // above the terminal button or the paste bar
@@ -824,7 +828,7 @@ func (u *UI) phonePane() *Browser {
 }
 
 // openTerminalPage shows the terminal for the active session, opening a shell
-// if needed, or asks which host to use.
+// if needed. Without a server the page offers to connect.
 func (u *UI) openTerminalPage() {
 	s := u.active
 	if s != nil && len(s.Terms) > 0 { // also after a drop: the page has Retry
@@ -840,9 +844,5 @@ func (u *UI) openTerminalPage() {
 		s.showShell(dir)
 		return
 	}
-	if u.class != compact {
-		u.navigateRoot(PageTerminal)
-		return
-	}
-	u.openConnect(u.connectTerminal)
+	u.navigateRoot(PageTerminal)
 }

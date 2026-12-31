@@ -67,7 +67,9 @@ func (u *UI) throughNet(cfg *sshx.Config, h store.Host, cache *dialCache) error 
 		if chain != "" {
 			return plainErr(i18n.F("via.chain", chain))
 		}
-		return plainErr(i18n.T("via.nogate"))
+		if !n.Auto { // else it may still be reached directly, as the user chose
+			return sshx.ErrNoGate
+		}
 	}
 	r := &sshx.Route{ID: n.ID, Direct: n.Auto}
 	cache.hops++ // a gateway may be behind another
@@ -386,7 +388,7 @@ func (u *UI) viaMembers(c store.Category) (hosts []store.Host) {
 // cur is the present one. Those that would lead in a circle, or make the way too
 // long, aren't there (store.CanPut).
 func (u *UI) pickNet(msg, cur, self string, then func(id string)) {
-	items := []pickItem{{"", i18n.T("via.direct"), i18n.T("via.direct.sub")}, {newItem, i18n.T("via.new"), i18n.T("via.new.sub")}}
+	items := []pickItem{{"", i18n.T("via.direct"), i18n.T("via.direct.sub")}, {newItem, i18n.T("gw.add"), ""}}
 	for _, n := range u.data.SortedNetworks() {
 		if n.ID == cur || self == "" || u.data.CanPut(self, n.ID, "") {
 			items = append(items, pickItem{n.ID, n.Name, u.gateNames(n)})
@@ -403,7 +405,7 @@ func (u *UI) pickNet(msg, cur, self string, then func(id string)) {
 	})
 }
 
-// newItem stands for one that is still to be made.
+// newItem stands for one that is still to be made: a button beside Cancel.
 const newItem = "\x00new"
 
 // fewPicks is how many choices a dialog shows at once; more fold and get a search.
@@ -413,7 +415,7 @@ const fewPicks = 6
 type pickItem struct{ id, name, sub string }
 
 // above says that it stands above the list, where it is found however long that is.
-func (it pickItem) above() bool { return it.id == "" || it.id == newItem || it.id == store.NoCategory }
+func (it pickItem) above() bool { return it.id == "" || it.id == store.NoCategory }
 
 // pickKind is what is chosen from. A long list of it folds; fold is the name under
 // which that is kept in Settings.SwitchFolds, for all pickers of the kind.
@@ -431,6 +433,11 @@ var (
 // the current one, with a search that finds them there too.
 func (u *UI) pickOne(kind pickKind, icon Icon, title, msg, cur string, all []pickItem, then func(id string)) *Dialog {
 	const head = "\x00head"
+	add := ""
+	if i := slices.IndexFunc(all, func(it pickItem) bool { return it.id == newItem }); i >= 0 {
+		add = all[i].name
+		all = slices.Delete(slices.Clone(all), i, i+1)
+	}
 	many := len(all) > fewPicks
 	folded := func() bool { return many && store.FoldedIn(u.data.Settings.SwitchFolds, kind.fold) }
 	var top, rest []pickItem
@@ -471,18 +478,24 @@ func (u *UI) pickOne(kind pickKind, icon Icon, title, msg, cur string, all []pic
 			u.closeModal() // so that OnDismiss is called
 			return true
 		}}}}
-	if many {
-		d.First = newField("", true)
-		d.First.Hint = i18n.T(kind.hint)
-	}
-	d.Rows = &list
-	was := ""
 	pick := func(id string) {
 		if u.modal == d {
 			u.closeModal()
 		}
 		then(id)
 	}
+	if add != "" {
+		d.Buttons = append(d.Buttons, DialogBtn{Icon: icAdd, Label: add, Kind: btnTonal, Action: func(*Dialog) bool {
+			pick(newItem)
+			return true
+		}})
+	}
+	if many {
+		d.First = newField("", true)
+		d.First.Hint = i18n.T(kind.hint)
+	}
+	d.Rows = &list
+	was := ""
 	d.Body = func(gtx C) D {
 		th := u.th
 		enter, query := false, ""
@@ -511,7 +524,7 @@ func (u *UI) pickOne(kind pickKind, icon Icon, title, msg, cur string, all []pic
 			} else {
 				rows = nil
 				for _, it := range all {
-					if it.id != "" && it.id != newItem && (containsFold(it.name, query) || containsFold(it.sub, query)) {
+					if it.id != "" && (containsFold(it.name, query) || containsFold(it.sub, query)) {
 						rows = append(rows, it)
 					}
 				}

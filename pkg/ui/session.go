@@ -74,6 +74,8 @@ type Session struct {
 	retries     int         // automatic reconnect attempts since the last drop
 	parked      atomic.Bool // closed in the background on purpose (park.go)
 	after       []func(*Session)
+	noFiles     bool              // connected, but the server has no SFTP (most routers)
+	noFilesTerm widget.Clickable  // the button on the page that says so
 	lostTunnels []string          // IDs of the tunnels that ran when the connection was lost
 	want        *store.OpenServer // what is still to be opened again (resume.go)
 	regroup     regroup           // a split tab whose shells are being opened again
@@ -416,7 +418,7 @@ func friendlyErr(err error) string {
 		return ""
 	}
 	if errors.Is(err, sshx.ErrNoGate) {
-		return i18n.T("via.nogate")
+		return i18n.T("via.nogate.host")
 	}
 	if gate := (*sshx.GateError)(nil); errors.As(err, &gate) {
 		switch {
@@ -463,7 +465,7 @@ func (s *Session) keepPassword() {
 func (s *Session) onConnected(conn *sshx.Conn) {
 	u := s.u
 	s.Conn, s.State = conn, sConnected
-	s.retries, s.retrying = 0, false
+	s.retries, s.retrying, s.noFiles = 0, false, false
 	s.restoreShells()
 	s.keepPassword()
 	u.data.TouchHost(s.Host.ID)
@@ -485,6 +487,12 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 	})
 	go func() {
 		cl, err := conn.SFTP()
+		if err != nil {
+			select { // the session ended, or the whole connection?
+			case <-conn.Done():
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
 		missing, home := "", ""
 		if err == nil && start != "" {
 			if _, serr := cl.Stat(start); errors.Is(serr, fs.ErrNotExist) {
@@ -502,7 +510,14 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 		}
 		u.post(func() {
 			if err != nil {
-				u.toastErr(i18n.F("err.sftp", errText(err)))
+				if s.Conn != conn || !s.connected() {
+					return // it was the connection: what waits goes on after the next one
+				}
+				if s.Remote != nil {
+					u.toastErr(i18n.F("err.sftp", errText(err)))
+				}
+				s.noFiles = s.Remote == nil
+				s.runAfter() // a terminal needs no SFTP
 				return
 			}
 			if home != "" {
@@ -526,16 +541,20 @@ func (s *Session) onConnected(conn *sshx.Conn) {
 				u.toastMsg(i18n.F("files.startgone", missing))
 			}
 			u.sendOpened(s.Host.ID)
-			after := s.after
-			s.after = nil
-			for _, f := range after {
-				f(s)
-			}
+			s.runAfter()
 		})
 	}()
 	s.statsIdle = new(atomic.Bool)
 	s.statsIdle.Store(true) // watchStats starts a poller when one is needed
 	u.autoStartTunnels(s)
+}
+
+func (s *Session) runAfter() {
+	after := s.after
+	s.after = nil
+	for _, f := range after {
+		f(s)
+	}
 }
 
 func (s *Session) onClosed(err error) {
@@ -972,12 +991,16 @@ func (s *Session) termTo(dir string) {
 // keyboard stays with the files. A panel or shell closed later stays closed.
 func (u *UI) launchLayout() {
 	s := u.active
-	if u.page != PageFiles || s == nil || s.launched || !s.connected() || s.Remote == nil {
+	if u.page != PageFiles || s == nil || s.launched || !s.connected() || s.Remote == nil && !s.noFiles {
 		return
 	}
 	s.launched = true
 	u.shell.dockOpen, u.shell.dockMax = true, false
 	if !s.shellAsked {
+		if s.Remote == nil {
+			s.startShell("", "", nil)
+			return
+		}
 		s.startShell(s.Remote.Path, "", nil)
 		s.Remote.focusPane()
 	}

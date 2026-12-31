@@ -122,15 +122,11 @@ func (c *catState) groupItems(u *UI, groups []catGroup, fold bool, row func(gtx 
 }
 
 // topRow is the line above the groups: hide or show the servers of all of them,
-// and beside it "New category". It lines up with the headers below. On a phone,
-// which has no bar at the side, "Add servers" is there too, in a line above.
+// and beside it "New category". It lines up with the headers below, and is the same
+// on phones and computers (decided 2026-12-31).
 func (c *catState) topRow(gtx C, u *UI, groups []catGroup) D {
 	th := u.th
-	phone := u.class == compact
-	var row, add []layout.FlexChild
-	if phone {
-		add = append(add, rigid(func(gtx C) D { return listAction(gtx, th, &u.home.addBtn, icAdd, i18n.T("hosts.add")) }), spacerW(12))
-	}
+	var row []layout.FlexChild
 	if len(groups) > 1 {
 		var ids []string
 		all := true
@@ -148,19 +144,11 @@ func (c *catState) topRow(gtx C, u *UI, groups []catGroup) D {
 		if c.add.Clicked(gtx) {
 			u.newCategory(nil)
 		}
-		btn := rigid(func(gtx C) D { return listAction(gtx, th, &c.add, icAdd, i18n.T("cat.new")) })
-		if phone {
-			add = append(add, btn)
-		} else {
-			row = append(row, btn)
-		}
+		row = append(row, rigid(func(gtx C) D { return listAction(gtx, th, &c.add, icAdd, i18n.T("cat.new")) }))
 	}
 	return th.Start().Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min = image.Point{}
-		return th.Col(gtx,
-			rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, add...) }),
-			rigid(func(gtx C) D { return th.Row(gtx, layout.Middle, row...) }),
-		)
+		return th.Row(gtx, layout.Middle, row...)
 	})
 }
 
@@ -219,13 +207,10 @@ func (c *catState) header(gtx C, u *UI, r *catRowW, g catGroup, groups []catGrou
 		return th.Inset(8, 4, 8, 0).Layout(gtx, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
 				rigid(func(gtx C) D {
-					switch {
-					case !fold:
+					if !fold {
 						return D{}
-					case u.folded(g.ID):
-						return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
 					}
-					return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
+					return foldArrow(gtx, th, !u.folded(g.ID))
 				}),
 				spacerW(4),
 				flexed(1, func(gtx C) D {
@@ -302,6 +287,9 @@ func (u *UI) categoryMenu(c store.Category, groups []catGroup) {
 	named := c.ID != "" // General can't be renamed, moved or deleted
 	at := slices.IndexFunc(groups, func(g catGroup) bool { return g.ID == c.ID })
 	full := at >= 0 && len(groups[at].hosts) > 0
+	if full {
+		m.Items = append(m.Items, MenuItem{Icon: icPing, Label: i18n.T("ping.all"), Action: func() { u.pingAll(c.Name, groups[at].hosts) }})
+	}
 	if named {
 		m.Items = append(m.Items, MenuItem{Icon: icRename, Label: i18n.T("action.rename"), Action: func() {
 			u.categoryName(i18n.T("cat.rename"), c.Name, i18n.T("action.rename"), c.ID, func(name string) {
@@ -312,6 +300,9 @@ func (u *UI) categoryMenu(c store.Category, groups []catGroup) {
 	}
 	if full {
 		m.Items = append(m.Items, MenuItem{Icon: icVia, Label: i18n.T("via.menu"), Action: func() { u.categoryVia(c) }})
+		if u.plat.CreateFile != nil {
+			m.Items = append(m.Items, MenuItem{Icon: icUpload, Label: i18n.T("exp.menu"), Action: func() { u.exportHosts(c.Name, groups[at].hosts) }})
+		}
 	}
 	if named {
 		list := u.data.SortedCategories()

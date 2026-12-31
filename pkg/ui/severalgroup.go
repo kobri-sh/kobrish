@@ -481,6 +481,7 @@ func (sc *severalScreen) partHead(gtx C, u *UI, i int, p *fleetPart) D {
 	left, open := n.running+n.waiting, sc.partShown(p)
 	head := func(gtx C) D {
 		return th.Row(gtx, layout.Middle,
+			rigid(func(gtx C) D { return foldArrow(gtx, th, open) }), spacerW(6),
 			rigid(func(gtx C) D { return numberBadge(gtx, th, i+1) }), spacerW(10),
 			flexed(1, func(gtx C) D {
 				return Fill(gtx, func(gtx C) D {
@@ -509,8 +510,7 @@ func (sc *severalScreen) partHead(gtx C, u *UI, i int, p *fleetPart) D {
 					return drawIcon(gtx, icError, 22, th.P.Danger)
 				}
 				return drawIcon(gtx, icCheckCirc, 22, th.P.Success)
-			}),
-			rigid(func(gtx C) D { return foldArrow(gtx, th, open) }))
+			}))
 	}
 	return pressable(gtx, th, &p.fold.click, 16, func(gtx C) D {
 		return card(gtx, th, func(gtx C) D { return th.Inset(12, 8, 12, 12).Layout(gtx, head) })
@@ -563,6 +563,7 @@ func (sc *severalScreen) groupCard(gtx C, u *UI, i int, g *severalGroup, open bo
 	head := func(gtx C) D {
 		return th.Inset(10, 6, 10, 12).Layout(gtx, func(gtx C) D {
 			return th.Row(gtx, layout.Middle,
+				rigid(func(gtx C) D { return foldArrow(gtx, th, open) }), spacerW(6),
 				rigid(func(gtx C) D { return numberBadge(gtx, th, i+1) }), spacerW(12),
 				flexed(1, func(gtx C) D {
 					return Fill(gtx, func(gtx C) D {
@@ -577,8 +578,7 @@ func (sc *severalScreen) groupCard(gtx C, u *UI, i int, g *severalGroup, open bo
 				}),
 				rigid(func(gtx C) D {
 					return tipButton(gtx, th, &g.del, icClose, 20, 40, th.P.TextSec, i18n.T("many.group.remove"))
-				}),
-				rigid(func(gtx C) D { return foldArrow(gtx, th, open) }))
+				}))
 		})
 	}
 	return card(gtx, th, func(gtx C) D {

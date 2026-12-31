@@ -70,6 +70,13 @@ func severalRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tag
 	return foldRow(gtx, th, lead, name, sub, tag, tagCol, nil, false, below)
 }
 
+// underName is where the name in a foldRow starts, for what comes below it.
+const underName = 22 + 40 + 8
+
+// noArrow is given to foldRow where there is nothing to show yet: the name stays
+// in line with those of the other rows.
+var noArrow widget.Clickable
+
 // foldRow is severalRow with an arrow, for something that can be hidden.
 func foldRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol color.NRGBA, fold *widget.Clickable, open bool, below layout.Widget) D {
 	return card(gtx, th, func(gtx C) D {
@@ -77,6 +84,15 @@ func foldRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol
 			head := func(gtx C) D {
 				gtx.Constraints.Min.Y = gtx.Dp(40)
 				return th.Row(gtx, layout.Middle,
+					rigid(func(gtx C) D {
+						switch fold {
+						case nil:
+							return D{}
+						case &noArrow:
+							return layout.Spacer{Width: 22}.Layout(gtx)
+						}
+						return foldArrow(gtx, th, open)
+					}),
 					rigid(func(gtx C) D {
 						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
 						return layout.Center.Layout(gtx, lead)
@@ -104,15 +120,9 @@ func foldRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol
 						gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(180))
 						return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx C) D { return rowTag(gtx, th, tag, tagCol) })
 					}),
-					rigid(func(gtx C) D {
-						if fold == nil {
-							return D{}
-						}
-						return foldArrow(gtx, th, open)
-					}),
 				)
 			}
-			if fold != nil {
+			if fold != nil && fold != &noArrow {
 				in := head
 				head = func(gtx C) D { return pressable(gtx, th, fold, 10, in) }
 			}
@@ -125,12 +135,41 @@ func foldRow(gtx C, th *Theme, lead layout.Widget, name, sub, tag string, tagCol
 	})
 }
 
-// foldArrow points down over what is shown, else at the name.
-func foldArrow(gtx C, th *Theme, open bool) D {
-	return layout.UniformInset(6).Layout(gtx, func(gtx C) D {
-		if open {
-			return drawIcon(gtx, icExpand, 22, th.P.TextSec)
-		}
-		return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextSec) })
+// linkRow leads to another page: its arrow is at the end, unlike that of a foldRow.
+func linkRow(gtx C, th *Theme, click *widget.Clickable, lead layout.Widget, name, sub string) D {
+	return pressable(gtx, th, click, 16, func(gtx C) D {
+		return card(gtx, th, func(gtx C) D {
+			return th.Inset(8, 12, 8, 8).Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min.Y = gtx.Dp(40)
+				return th.Row(gtx, layout.Middle,
+					rigid(func(gtx C) D {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
+						return layout.Center.Layout(gtx, lead)
+					}),
+					spacerW(8),
+					flexed(1, func(gtx C) D {
+						gtx.Constraints.Min.Y = 0
+						return Fill(gtx, func(gtx C) D {
+							return th.Col(gtx,
+								rigid(func(gtx C) D { return th.Name(gtx, 15, name, th.P.Text, true) }),
+								rigid(func(gtx C) D { return th.Name(gtx, 12, sub, th.P.TextSec, false) }),
+							)
+						})
+					}),
+					rigid(func(gtx C) D {
+						return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
+					}),
+				)
+			})
+		})
 	})
+}
+
+// foldArrow is at the start of everything that folds, on every page: it points
+// down over what is shown, else at the name.
+func foldArrow(gtx C, th *Theme, open bool) D {
+	if open {
+		return drawIcon(gtx, icExpand, 22, th.P.TextMuted)
+	}
+	return th.Mirror(gtx, func(gtx C) D { return drawIcon(gtx, icChevron, 22, th.P.TextMuted) })
 }

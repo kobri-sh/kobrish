@@ -33,7 +33,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 }
 
 func TestGate(t *testing.T) {
-	defer sshx.SetGateLinger(300 * time.Millisecond)()
 	gs, hs := sshtest.Start(t, t.TempDir()), sshtest.Start(t, t.TempDir())
 	var opened atomic.Int32
 	var gateConn atomic.Pointer[sshx.Conn]
@@ -202,7 +201,6 @@ func TestGateSilentServer(t *testing.T) {
 
 // The network to the gate goes and comes back: the shells behind it go on.
 func TestGatePatient(t *testing.T) {
-	defer sshx.FastProbes()()
 	gs, hs := sshtest.Start(t, t.TempDir()), sshtest.Start(t, t.TempDir())
 	v := startVPN(t, net.JoinHostPort(gs.Addr, strconv.Itoa(gs.Port)))
 	patient := func(c sshx.Config) sshx.Config {

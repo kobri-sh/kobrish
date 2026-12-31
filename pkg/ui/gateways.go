@@ -308,6 +308,7 @@ func (s *gatewaysScreen) card(gtx C, u *UI, n store.Network) D {
 	head := func(gtx C) D {
 		gtx.Constraints.Min.Y = gtx.Dp(40)
 		return th.Row(gtx, layout.Middle,
+			rigid(func(gtx C) D { return foldArrow(gtx, th, open) }),
 			rigid(func(gtx C) D {
 				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
 				return layout.Center.Layout(gtx, func(gtx C) D { return drawIcon(gtx, icVia, 22, th.P.Primary) })
@@ -329,7 +330,6 @@ func (s *gatewaysScreen) card(gtx C, u *UI, n store.Network) D {
 					)
 				})
 			}),
-			rigid(func(gtx C) D { return foldArrow(gtx, th, open) }),
 		)
 	}
 	return contextArea(gtx, &r.more.ctx, func(gtx C) D {

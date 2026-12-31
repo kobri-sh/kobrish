@@ -392,7 +392,7 @@ func (th *Theme) fleetLook(st fleetState) (Icon, color.NRGBA, string) {
 }
 
 func reasonBox(gtx C, th *Theme, why string) D {
-	return th.Inset(0, 8, 4, 48).Layout(gtx, func(gtx C) D { return th.Wrap(gtx, 13, why, th.P.Danger) })
+	return th.Inset(0, 8, 4, underName).Layout(gtx, func(gtx C) D { return th.Wrap(gtx, 13, why, th.P.Danger) })
 }
 
 // groupRow is the servers with the same result. A click lists them.
@@ -460,7 +460,7 @@ func (sc *severalScreen) resultRow(gtx C, u *UI, r *fleetRow) D {
 	}
 	if below == nil && sc.send && st == fleetDone {
 		below = func(gtx C) D {
-			return th.Inset(0, 8, 4, 48).Layout(gtx, func(gtx C) D {
+			return th.Inset(0, 8, 4, underName).Layout(gtx, func(gtx C) D {
 				return th.Col(gtx, rigid(func(gtx C) D { return th.Wrap(gtx, 13, filesTitle(r.part.files), th.P.TextSec) }),
 					rigid(func(gtx C) D { return th.Wrap(gtx, 13, i18n.Keep(r.part.folder()), th.P.TextSec) }))
 			})
@@ -468,7 +468,7 @@ func (sc *severalScreen) resultRow(gtx C, u *UI, r *fleetRow) D {
 	}
 	lead := func(gtx C) D { return drawIcon(gtx, ic, 24, col) }
 	if below == nil {
-		return severalRow(gtx, th, lead, r.host.Title(), r.host.Label(), tag, col, nil)
+		return foldRow(gtx, th, lead, r.host.Title(), r.host.Label(), tag, col, &noArrow, false, nil)
 	}
 	open := sc.rowOpen(r)
 	if r.fold.click.Clicked(gtx) {

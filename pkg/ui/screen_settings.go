@@ -37,7 +37,7 @@ type settingsScreen struct {
 	fontDec, fontInc, parDec, parInc                                           widget.Clickable
 	kaDec, kaInc                                                               widget.Clickable
 	hidden, confirmDel, oneClick, dlAuto, reopen, sysTitle, hideRail, hideBars widget.Bool
-	dlDir, changePw, lockNow, knownHosts, about                                widget.Clickable
+	dlDir, changePw, lockNow, knownHosts                                       widget.Clickable
 	resetApp, syncRow, proRow, privacy                                         widget.Clickable
 	updateRow, checkNow                                                        widget.Clickable
 	updateAuto, bio                                                            widget.Bool

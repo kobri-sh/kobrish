@@ -6,7 +6,6 @@ package ui
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"io"
 	"io/fs"
@@ -265,6 +264,7 @@ type UI struct {
 	tabs      serverTabs
 	gates     map[string]*viaGate    // by Host.ID (via.go)
 	routes    map[string]*sshx.Route // by Network.ID
+	check     *hostCheck             // "Check connection"
 	gwScr     gatewaysScreen
 	drag      paneDrag
 	svcScr    servicesScreen
@@ -494,6 +494,7 @@ func (u *UI) lock() {
 	if u.keyAsk != nil && u.modal == Modal(u.keyAsk) { // unlocked shows it again
 		u.keyWait = append([]func(){u.keyShow}, u.keyWait...)
 	}
+	u.stopCheck()
 	u.modal, u.over = nil, nil
 	u.lockScr.reset()
 }
@@ -1032,5 +1033,3 @@ func (w *widgetClicks) at(i int) *widget.Clickable {
 	}
 	return (*w)[i]
 }
-
-func sprintf(format string, a ...any) string { return fmt.Sprintf(format, a...) }

@@ -101,7 +101,6 @@ func itoa(n int) string { return (&net.TCPAddr{Port: n}).String()[1:] }
 // TestPatient: a connection that gets no answer is kept while the server can't be
 // reached. If it answers then, its shells go on; if it doesn't, it ends.
 func TestPatient(t *testing.T) {
-	defer sshx.FastProbes()()
 	s := sshtest.Start(t, t.TempDir())
 	for _, forget := range []bool{false, true} {
 		v := startVPN(t, net.JoinHostPort(s.Addr, itoa(s.Port)))

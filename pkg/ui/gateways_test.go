@@ -8,6 +8,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 
+	"github.com/kobri-sh/kobrish/pkg/i18n"
 	"github.com/kobri-sh/kobrish/pkg/sshx"
 	"github.com/kobri-sh/kobrish/pkg/store"
 )
@@ -416,8 +417,12 @@ func TestGatewayDeleted(t *testing.T) {
 	u.data.DeleteHost("a")
 	u.data.DeleteHost("d")
 	e.frame(1280, 800)
-	if s := u.connect(host(t, u, "b"), nil); s.State != sFailed {
-		t.Fatal("connected without its gateway")
+	s := u.connect(host(t, u, "b"), nil)
+	for end := time.Now().Add(5 * time.Second); s.State == sConnecting && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		e.frame(1280, 800)
+	}
+	if s.State != sFailed || s.Err != i18n.T("via.nogate.host") {
+		t.Fatalf("without its gateway: %v %q", s.State, s.Err)
 	}
 }
 

@@ -328,8 +328,10 @@ func TestPhoneStrip(t *testing.T) {
 	if u.active != s {
 		t.Fatal("no way back")
 	}
-	u.navigate(PageTerminal)
-	e.frame(w, h)
+	s.showShell("")
+	if !settled(e, w, h, 5*time.Second, u.termShown) {
+		t.Fatal("no terminal")
+	}
 	u.termScr.servers.Click()
 	e.frame(w, h)
 	if _, ok := u.modal.(*switcher); !ok {

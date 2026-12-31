@@ -83,3 +83,41 @@ func FuzzRead(f *testing.F) {
 	f.Add("name,address,port\na,b,22\n")
 	f.Fuzz(func(t *testing.T, s string) { Read(strings.NewReader(s)) })
 }
+
+// What Write makes comes back as it was.
+func TestWrite(t *testing.T) {
+	rows := []Row{
+		{Name: "web, \"one\"", Addr: "10.0.0.1", Port: 2222, User: "root", Category: "Work; more"},
+		{Addr: "fe80::1", Port: 22, User: "a"},
+		{Name: "=1+1", Addr: "db.internal", User: "@x", Category: "-old"},
+		{Name: "'=2", Addr: "خادم.مثال", Port: 1, User: "'quoted'", Category: "العمل"},
+		{Name: "name", Addr: "address", User: "user"},
+	}
+	for _, ar := range []bool{false, true} {
+		b, err := Write(rows, ar)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := read(t, string(b))
+		if len(f.Rows) != len(rows) {
+			t.Fatalf("%+v", f)
+		}
+		for i, r := range f.Rows {
+			if r.Line = 0; r != rows[i] {
+				t.Errorf("%+v, want %+v", r, rows[i])
+			}
+		}
+		for line := range strings.Lines(string(b)) {
+			if strings.HasPrefix(line, "=") || strings.Contains(line, ",@") || strings.Contains(line, ",-") {
+				t.Errorf("a spreadsheet would run %q", line)
+			}
+		}
+	}
+	b, _ := Write([]Row{{Name: "a\nb\u202e" + strings.Repeat("ج", 200), Addr: "h"}}, false)
+	if r := read(t, string(b)).Rows[0]; r.Problem != OK || !strings.HasPrefix(r.Name, "abج") {
+		t.Errorf("%+v", r)
+	}
+	if _, err := Write(make([]Row, maxRows+1), false); !errors.Is(err, ErrTooBig) {
+		t.Error(err)
+	}
+}

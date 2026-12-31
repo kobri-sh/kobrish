@@ -44,9 +44,9 @@ type filesScreen struct {
 	pickHost   widget.Clickable
 	retry      widget.Clickable
 	edit       widget.Clickable
+	check      widget.Clickable
 	search     *Field
 	searching  bool
-	queueList  widget.List
 	queueBtns  map[int]*queueRowW
 	clearQueue widget.Clickable
 	queueFold  widget.Clickable
@@ -90,6 +90,9 @@ func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 	if f.edit.Clicked(gtx) {
 		u.editSession(s)
 	}
+	if f.check.Clicked(gtx) {
+		u.checkSession(s)
+	}
 	if f.closeBtn.Clicked(gtx) && s != nil {
 		u.askClose(s)
 		s = u.active
@@ -103,7 +106,9 @@ func (f *filesScreen) layoutPage(gtx C, u *UI) D {
 				return u.appBar(gtx, &f.bar, false, i18n.T("nav.files"), "")
 			}),
 			rigid(func(gtx C) D { return f.serverTabs(gtx, u) }),
-			flexed(1, func(gtx C) D { return u.filesPlaceholder(gtx, f, s) }),
+			flexed(1, func(gtx C) D {
+				return u.noServer(gtx, s, icFolderOpen, i18n.T("files.noconnhint"), &f.pickHost, &f.retry, &f.edit, &f.check, &f.closeBtn)
+			}),
 		)
 	}
 	if !s.connected() || s.waiting() {
@@ -283,12 +288,22 @@ func (f *filesScreen) layoutPanes(gtx C, u *UI, s *Session) D {
 	)
 }
 
-func (u *UI) filesPlaceholder(gtx C, f *filesScreen, s *Session) D {
+// noServer is the page of files or terminals while s is nil or not connected.
+func (u *UI) noServer(gtx C, s *Session, ic Icon, hint string, pick, retry, edit, check, closeBtn *widget.Clickable) D {
 	th := u.th
 	switch {
 	case s == nil:
-		return emptyState(gtx, th, icFolderOpen, i18n.T("files.noconn"), i18n.T("files.noconnhint"), &f.pickHost, i18n.T("files.connectto"))
-	case s.State == sConnecting || (s.State == sConnected && s.Remote == nil):
+		return emptyState(gtx, th, ic, i18n.T("files.noconn"), hint, pick, i18n.T("files.connectto"))
+	case s.noFiles && s.connected() && s.opening == 0:
+		if s.noFilesTerm.Clicked(gtx) {
+			s.showShell("")
+		}
+		open := &s.noFilesTerm
+		if u.class == expanded && len(s.Terms) > 0 {
+			open = nil // it is beside this
+		}
+		return emptyStateBtn(gtx, th, icFolderOpen, i18n.T("files.nosftp"), i18n.T("files.nosftp.hint"), open, icTerminal, i18n.T("hosts.terminal"))
+	case s.State == sConnecting || s.State == sConnected:
 		return layout.Center.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 				rigid(func(gtx C) D {
@@ -308,12 +323,20 @@ func (u *UI) filesPlaceholder(gtx C, f *filesScreen, s *Session) D {
 		if msg == "" {
 			msg = i18n.T("conn.disconnected")
 		}
-		var more []layout.Widget
+		// Again, why it fails, correct it, give up.
+		more := []layout.Widget{func(gtx C) D { return button(gtx, th, check, btnOutline, icPing, i18n.T("ck.title")) }}
 		if u.canEdit(s) {
-			more = append(more, func(gtx C) D { return button(gtx, th, &f.edit, btnOutline, icEdit, i18n.T("action.edit")) })
+			more = append(more, func(gtx C) D { return button(gtx, th, edit, btnOutline, icEdit, i18n.T("action.edit")) })
 		}
-		more = append(more, func(gtx C) D { return button(gtx, th, &f.closeBtn, btnOutline, icClose, i18n.T("action.close")) })
-		return emptyStateBtn(gtx, th, icError, i18n.F("conn.failed.title", s.Host.Title()), msg, &f.retry, icRefresh, i18n.T("action.retry"), more...)
+		more = append(more, func(gtx C) D { return button(gtx, th, closeBtn, btnOutline, icClose, i18n.T("action.close")) })
+		title := i18n.F("conn.failed.title", s.Host.Title())
+		if s.retrying || s.waiting() {
+			title, msg = terminalNote(s), ""
+			if s.retrying {
+				msg = s.Err // why the last try failed
+			}
+		}
+		return emptyStateBtn(gtx, th, icError, title, msg, retry, icRefresh, i18n.T("action.retry"), more...)
 	}
 }
 

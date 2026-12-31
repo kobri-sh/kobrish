@@ -282,3 +282,24 @@ func (c *gatedConn) reach(ctx context.Context, addr string, timeout time.Duratio
 	p.Close()
 	return true
 }
+
+// Dial opens a connection to addr, as the gate sees it, without a login there. It
+// is for finding out whether that works.
+func (g *Gate) Dial(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error) {
+	return g.dial(ctx, addr, timeout, false)
+}
+
+// Latency is that of the connection to the gate, 0 without one.
+func (g *Gate) Latency() time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cur == nil || !g.cur.usable() {
+		return 0
+	}
+	select {
+	case <-g.cur.ready:
+		return g.cur.conn.Latency()
+	default:
+		return 0
+	}
+}
