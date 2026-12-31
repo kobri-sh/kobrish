@@ -32,6 +32,8 @@ A copy of gioui.org v0.10.3 (MIT / Unlicense, see LICENSE) without its tests, us
 - `app/title.go`, `app/title_x11.go` (with a test), `app/os_x11.go`, `app/os_wayland.go`: `app.Decorated(false)` works on X11, and on
   Wayland where the system would draw a title bar (KDE). The app's `ActionMove` area moves the window, two clicks there maximize
   it, and on X11 the edges resize it. A window that was minimized can be maximized again.
+- `app/fit.go` (with a test), `app/os_windows.go` (`Configure`): on Windows a new window fits on the screen. Before, one of 1280×820 dp
+  ended below the edge of a laptop's screen (1920×1080 at 150%).
 - `widget/editor.go` (`Version`, `VisibleRows`, `ScrollView`, `ScrollBy`): for the line numbers, the search and the scroll bar of the built-in editor.
 
 To update Gio: copy the new version here, reapply these changes and drop the ones fixed upstream.

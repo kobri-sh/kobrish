@@ -1100,6 +1100,7 @@ func (s *Session) startShell(dir, cmd string, ready func(*term.Terminal)) {
 				s.showNext = false
 				if u.active == s {
 					u.showTerminal()
+					t.RequestFocus(false) // as with one that is there already
 				}
 			}
 		})

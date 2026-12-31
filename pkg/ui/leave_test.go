@@ -244,3 +244,20 @@ func TestTypingBehindQuestion(t *testing.T) {
 		t.Fatal("the terminal didn't get the keyboard back")
 	}
 }
+
+// TestShowShellWhileOpening: asked for while the first shell still opens, the
+// terminal has the keyboard once it is there.
+func TestShowShellWhileOpening(t *testing.T) {
+	e, s, w, h := desktopEnv(t)
+	s.startShell("", "", nil)
+	s.showShell("")
+	if !s.showNext || len(s.Terms) != 0 {
+		t.Fatal("already there")
+	}
+	if !settled(e, w, h, 5*time.Second, func() bool { term := e.u.frontTerm(); return term != nil && term.Focused() }) {
+		t.Fatal("the terminal has no keyboard")
+	}
+	if len(s.Terms) != 1 {
+		t.Errorf("%d terminals", len(s.Terms))
+	}
+}

@@ -24,8 +24,9 @@ func phoneEnv(t *testing.T) (*shotEnv, *Session, int, int) {
 }
 
 func settled(e *shotEnv, w, h int, d time.Duration, cond func() bool) bool {
-	e.settle(w, h, d, cond)
-	return cond()
+	ok := false
+	e.settle(w, h, d, func() bool { ok = cond(); return ok })
+	return ok
 }
 
 // TestPhoneTerminals: the button under the files opens one terminal and then

@@ -917,6 +917,12 @@ func (w *window) Configure(options []Option) {
 			// Enable drop shadows when we draw decorations.
 			windows.DwmExtendFrameIntoClientArea(w.hwnd, windows.Margins{-1, -1, -1, -1})
 		}
+		if cnf.Size != w.config.Size { // kobrish: not when the user put it there
+			if mi, ok := windows.GetMonitorInfo(wr, windows.MONITOR_DEFAULTTONEAREST); ok {
+				a := mi.WorkArea
+				x, y, width, height = fitScreen(x, y, width, height, a.Left, a.Top, a.Right, a.Bottom)
+			}
+		}
 
 	case Fullscreen:
 		swpStyle |= windows.SWP_NOMOVE | windows.SWP_NOSIZE
