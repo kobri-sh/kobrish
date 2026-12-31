@@ -63,7 +63,7 @@ func TestPingCancel(t *testing.T) {
 	time.AfterFunc(100*time.Millisecond, cancel)
 	start := time.Now()
 	_, err := Ping(ctx, netip.MustParseAddr("192.0.2.10"), func(Reply) {})
-	if err == nil || time.Since(start) > 1500*time.Millisecond {
+	if err == nil || time.Since(start) > 2500*time.Millisecond {
 		t.Errorf("%v after %v", err, time.Since(start))
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -251,7 +252,11 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			if s.NoSFTP.Load() {
 				return
 			}
-			srv, err := sftp.NewServer(ch, sftp.WithServerWorkingDirectory(s.Root))
+			var opts []sftp.ServerOption
+			if runtime.GOOS != "windows" { // there it would go before "C:\\..." too
+				opts = append(opts, sftp.WithServerWorkingDirectory(s.Root))
+			}
+			srv, err := sftp.NewServer(ch, opts...)
 			if err != nil {
 				return
 			}

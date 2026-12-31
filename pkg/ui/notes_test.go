@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -162,8 +163,8 @@ func TestPhonePasteOnce(t *testing.T) {
 
 // TestListFollowsShell: files made in the terminal show up without F5.
 func TestListFollowsShell(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("the test server's bash needs python3")
+	if _, err := exec.LookPath("python3"); err != nil || runtime.GOOS != "linux" {
+		t.Skip("the test server's bash needs python3, and these a bash as on Linux")
 	}
 	e, srv := newShotEnv(t, t.TempDir(), "en", "light", 1)
 	srv.RealShell = true

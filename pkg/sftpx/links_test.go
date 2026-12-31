@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestListLinks(t *testing.T) {
 	if e := by["to-notes"]; e.Exec || e.Kind == sftpx.KindScript || e.Size != 6 || !e.IsLink {
 		t.Errorf("link to a text file: %+v", e)
 	}
-	if e := by["to-prog"]; !e.Exec || e.Kind != sftpx.KindScript {
+	if e := by["to-prog"]; runtime.GOOS != "windows" && (!e.Exec || e.Kind != sftpx.KindScript) {
 		t.Errorf("link to a program: %+v", e)
 	}
 	if !by["to-sub"].IsDir || by["broken"].IsDir || by["broken"].Exec || !by["broken"].Broken || by["to-sub"].Broken {

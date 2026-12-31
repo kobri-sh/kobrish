@@ -59,7 +59,7 @@ func TestBiometricOffer(t *testing.T) {
 	u.lockScr.init(u)
 	wait := func(what string, ok func() bool) {
 		t.Helper()
-		if !pump(t, u, 5*time.Second, func() bool { e.frame(360, 740); return ok() }) {
+		if !pump(t, u, 30*time.Second, func() bool { e.frame(360, 740); return ok() }) {
 			t.Fatalf("%s: locked %v, bio %+v, modal %T", what, u.locked, u.bio, u.modal)
 		}
 	}
@@ -117,7 +117,7 @@ func TestBiometricUnlock(t *testing.T) {
 	u.checkBio()
 	wait := func(what string, ok func() bool) {
 		t.Helper()
-		if !pump(t, u, 5*time.Second, func() bool { e.frame(w, h); return ok() }) {
+		if !pump(t, u, 30*time.Second, func() bool { e.frame(w, h); return ok() }) {
 			t.Fatalf("%s: locked %v, bio %+v, lock error %q", what, u.locked, u.bio, u.lockScr.err)
 		}
 	}

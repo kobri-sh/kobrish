@@ -320,7 +320,7 @@ func (ts *terminalScreen) header(gtx C, u *UI, s *Session, strip bool) D {
 								rigid(func(gtx C) D { return dot(gtx, sessColor(th, s), 8) }),
 								spacerW(6),
 								flexed(1, func(gtx C) D {
-									return th.Text(gtx, 12, s.Host.Label(), p.TermChromeMuted, false)
+									return th.Name(gtx, 12, s.Host.Label(), p.TermChromeMuted, false)
 								}),
 							)
 						}),

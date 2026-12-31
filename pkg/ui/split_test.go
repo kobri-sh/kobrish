@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestSplit(t *testing.T) {
 
 	arrow := func(n key.Name, want *termTab) {
 		t.Helper()
-		e.router.Queue(key.Event{Name: n, Modifiers: key.ModAlt, State: key.Press})
+		e.router.Queue(key.Event{Name: n, Modifiers: partKeys(), State: key.Press})
 		wait("arrow "+string(n), func() bool { return want.t.Focused() && s.Terms[s.ActiveTerm] == want })
 	}
 	arrow(key.NameLeftArrow, left)
@@ -300,7 +301,7 @@ func TestZoomPart(t *testing.T) {
 	wait("the mark doesn't bring them back", func() bool { return g.zoom == nil })
 	x()
 	wait("zoom", func() bool { return g.zoom == low })
-	e.router.Queue(key.Event{Name: key.NameUpArrow, Modifiers: key.ModAlt, State: key.Press})
+	e.router.Queue(key.Event{Name: key.NameUpArrow, Modifiers: partKeys(), State: key.Press})
 	wait("the arrow doesn't lead out", func() bool { return g.zoom == nil && right.t.Focused() })
 	x()
 	wait("zoom", func() bool { return g.zoom == right })
@@ -342,4 +343,12 @@ func TestOnePlus(t *testing.T) {
 	wait("no second tab", func() bool { return s.opening == 0 && len(s.groups()) == 2 })
 	ts.addTab.Click()
 	wait("no third tab", func() bool { return s.opening == 0 && len(s.groups()) == 3 })
+}
+
+// partKeys are held with an arrow to go to another part.
+func partKeys() key.Modifiers {
+	if runtime.GOOS == "darwin" {
+		return key.ModAlt | key.ModCommand
+	}
+	return key.ModAlt
 }

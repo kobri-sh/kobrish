@@ -178,6 +178,7 @@ func newShotEnvAt(t *testing.T, out, lang, theme string, scale float32, root str
 		t.Fatal(err)
 	}
 	u := New(Platform{DataDir: dataDir, SystemLanguage: func() string { return "en" }}, coll)
+	t.Cleanup(func() { u.resume.release() }) // Windows can't delete a file that is open
 	return &shotEnv{t: t, u: u, out: out, scale: scale}, srv
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,6 +40,9 @@ exit 1
 func sudoServer(t *testing.T, pass string) (*sshx.Conn, string, string) {
 	t.Helper()
 	root, bin := t.TempDir(), t.TempDir()
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real // a Mac's is behind a link
+	}
 	log := filepath.Join(bin, "log")
 	os.WriteFile(filepath.Join(bin, "sudo"), []byte(fakeSudo), 0o755)
 	os.WriteFile(filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 1000\n"), 0o755)
@@ -114,6 +118,9 @@ func TestRunRoot(t *testing.T) {
 }
 
 func TestSaveScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a script for the server")
+	}
 	c, root, _ := sudoServer(t, "s3cret")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

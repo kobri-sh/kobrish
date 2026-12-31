@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -374,7 +375,7 @@ func TestNewScreens(t *testing.T) {
 // TestTerminalRunsCommand: "Follow in the terminal" opens a tab that runs its
 // command by itself.
 func TestTerminalRunsCommand(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
+	if _, err := exec.LookPath("python3"); err != nil || runtime.GOOS == "windows" {
 		t.Skip("the test server's bash needs python3")
 	}
 	_, srv, s, wait := criticalEnv(t, false)

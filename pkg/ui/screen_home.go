@@ -134,13 +134,13 @@ func (u *UI) appBar(gtx C, st *appBarState, back bool, title, subtitle string, a
 							if subtitle != "" {
 								size = 19
 							}
-							return th.Text(gtx, size, title, th.P.Text, true)
+							return th.Name(gtx, size, title, th.P.Text, true)
 						}),
 						rigid(func(gtx C) D {
 							if subtitle == "" {
 								return D{}
 							}
-							return th.Text(gtx, 13, subtitle, th.P.TextSec, false)
+							return th.Name(gtx, 13, subtitle, th.P.TextSec, false)
 						}),
 					)
 				})

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -70,8 +71,8 @@ func TestPickKey(t *testing.T) {
 // TestTermToFolder: opening a saved folder takes the terminal there, but never
 // types into something that runs.
 func TestTermToFolder(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("the test server's bash needs python3")
+	if _, err := exec.LookPath("python3"); err != nil || runtime.GOOS != "linux" {
+		t.Skip("the test server's bash needs python3, and these a bash as on Linux")
 	}
 	e, srv := newShotEnv(t, t.TempDir(), "en", "light", 1)
 	srv.RealShell = true

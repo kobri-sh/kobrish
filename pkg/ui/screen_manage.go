@@ -506,6 +506,7 @@ func (u *UI) importKeyDialog(done func(store.Key)) {
 		if u.plat.ChooseFiles != nil {
 			rows = append(rows, rigid(func(gtx C) D {
 				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return button(gtx, th, &pick, btnTonal, icAttach, i18n.T("keys.fromfile"))
 				})
 			}))

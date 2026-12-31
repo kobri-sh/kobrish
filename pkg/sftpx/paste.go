@@ -114,16 +114,18 @@ func (t *Transfer) Run(ctx context.Context, j *Job) error {
 
 // stream copies through this device, and deletes the source when moving.
 func (t *Transfer) stream(ctx context.Context, j *Job, from, to string) error {
-	size, err := TreeSize(ctx, t.Src, from)
-	if err != nil {
-		return err
-	}
-	j.AddTotal(size)
 	top, err := t.Src.Lstat(from)
 	if err != nil {
 		return err
 	}
 	link := top.Mode()&fs.ModeSymlink != 0
+	if !link || !t.Same { // a link alone has no size, and what it points to may have moved already
+		size, err := TreeSize(ctx, t.Src, from)
+		if err != nil {
+			return err
+		}
+		j.AddTotal(size)
+	}
 	if link && !t.Same { // the user chose it: copy what it points to
 		if top, err = t.Src.Stat(from); err != nil {
 			return err

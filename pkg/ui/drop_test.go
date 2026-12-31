@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -203,8 +204,8 @@ func TestLostShots(t *testing.T) {
 // TestCommandGoesOn: after a drop a "tail -f" runs again by itself, in the folder
 // it was started in, and any other command waits for Enter. With a real bash.
 func TestCommandGoesOn(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("the test server's bash needs python3")
+	if _, err := exec.LookPath("python3"); err != nil || runtime.GOOS != "linux" {
+		t.Skip("the test server's bash needs python3, and these a bash as on Linux")
 	}
 	e, srv := newShotEnv(t, t.TempDir(), "en", "light", 1)
 	srv.RealShell = true

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -24,6 +25,14 @@ func read(t *testing.T, p string) string {
 }
 
 func run(tr *sftpx.Transfer) error { return tr.Run(context.Background(), &sftpx.Job{}) }
+
+// needsShell skips tests of what a Linux server does on Windows, where the
+// test server has no such commands and file names.
+func needsShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test server is this computer")
+	}
+}
 
 func noParts(t *testing.T, dir string) {
 	t.Helper()
@@ -203,6 +212,7 @@ func (o otherDisk) Rename(a, b string) error {
 }
 
 func TestSameServer(t *testing.T) {
+	needsShell(t)
 	copied := 0
 	for _, way := range []string{"cp", "stream", "otherdisk", "otherdisk-stream"} {
 		t.Run(way, func(t *testing.T) {
@@ -221,6 +231,7 @@ func TestSameServer(t *testing.T) {
 			write(t, filepath.Join(root, "src", name, "a.txt"), "aaa")
 			write(t, filepath.Join(root, "src", name, "-rf"), "dash")
 			os.Symlink("a.txt", filepath.Join(root, "src", name, "ln"))
+			os.Symlink("gone", filepath.Join(root, "src", name, "broken"))
 			write(t, filepath.Join(root, "dst", name, "a.txt"), "old")
 			write(t, filepath.Join(root, "dst", name, "keep"), "keep")
 			tr := &sftpx.Transfer{Src: f, From: filepath.Join(root, "src", name), Dst: f, To: filepath.Join(root, "dst", name), Same: true, Replace: true, Move: move}
@@ -236,6 +247,9 @@ func TestSameServer(t *testing.T) {
 			}
 			if l, err := os.Readlink(to + "/ln"); err != nil || l != "a.txt" {
 				t.Fatalf("link %q %v", l, err)
+			}
+			if l, err := os.Readlink(to + "/broken"); err != nil || l != "gone" {
+				t.Fatalf("broken link %q %v", l, err)
 			}
 			if sftpx.Exists(sftpx.Local{}, tr.From) == move {
 				t.Fatalf("source there: %v", !move)
@@ -257,6 +271,7 @@ func TestSameServer(t *testing.T) {
 
 // TestCopyCanceled: giving up stops cp and leaves nothing.
 func TestCopyCanceled(t *testing.T) {
+	needsShell(t)
 	root := t.TempDir()
 	c := connectConn(t, root)
 	out := filepath.Join(root, "out")

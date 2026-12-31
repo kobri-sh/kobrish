@@ -19,6 +19,7 @@ func TestServe(t *testing.T) {
 		t.Skip("set SSHTEST_SERVE=<duration> to run a manual-test server")
 	}
 	root := t.TempDir()
+	t.Chdir(root) // the home folder of its SFTP on Windows
 	for p, c := range map[string]string{
 		"var/www/site/index.php":   "<?php echo 'hi'; ?>\n",
 		"var/www/site/config.yaml": "port: 8080\n",

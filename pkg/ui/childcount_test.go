@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,6 +28,9 @@ func (c *countingFS) ReadDir(p string) ([]fs.FileInfo, error) {
 func TestChildCountCache(t *testing.T) {
 	e, _ := newShotEnv(t, t.TempDir(), "en", "light", 1)
 	u := e.u
+	if runtime.GOOS == "windows" {
+		t.Skip("folders get their time later there")
+	}
 	root := t.TempDir()
 	for _, d := range []string{"a", "b", "c"} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)

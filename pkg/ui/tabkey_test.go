@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,8 @@ import (
 // typed (a second Tab lists the choices), and doesn't move the keyboard focus.
 // With a real bash, and keys as the window sends them.
 func TestTabCompletes(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("the test server's bash needs python3")
+	if _, err := exec.LookPath("python3"); err != nil || runtime.GOOS != "linux" {
+		t.Skip("the test server's bash needs python3, and these a bash as on Linux")
 	}
 	e, srv := newShotEnv(t, t.TempDir(), "en", "light", 1)
 	srv.RealShell = true
